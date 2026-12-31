@@ -6,6 +6,8 @@ Developed by **Shaheel Hassan** — [github.com/shaheelhassan](https://github.co
 
 ![MeshX Workspace](docs/screenshot-generate.jpg)
 
+[Project Overview](docs/OVERVIEW.md) · [Screenshot](docs/screenshot-generate.jpg) · [MIT License](LICENSE)
+
 ---
 
 ## AI Model Used
