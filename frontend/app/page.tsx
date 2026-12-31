@@ -155,13 +155,9 @@ export default function Home() {
     setPreviewUrl(URL.createObjectURL(f));
     setErrorMsg(null);
 
-    // Auto-name default draft after the uploaded image filename
+    // Always rename the active draft to match the uploaded image filename
     const stem = f.name.replace(/\.[^/.]+$/, "").trim();
-    if (
-      stem &&
-      activeDraft &&
-      /^(Draft\s+\d+|New Draft)$/i.test(activeDraft.name)
-    ) {
+    if (stem && activeDraft && activeDraft.name !== stem) {
       try {
         await updateDraft(activeDraft.id, { name: stem });
         await refreshAllData(activeDraft.id);

@@ -315,9 +315,8 @@ def run_generation_job(
             if match is None:
                 draft_id = ensure_default_draft()["id"]
             else:
-                import re
                 stem = Path(filename).stem.strip()
-                if stem and re.fullmatch(r"(Draft\s+\d+|New Draft)", match.get("name", ""), re.IGNORECASE):
+                if stem:
                     match["name"] = stem
                 match["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
                 save_drafts(drafts)
