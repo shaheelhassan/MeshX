@@ -4,9 +4,9 @@ Local Image-to-3D web studio built with **Python (FastAPI + PyTorch)** and **Nex
 
 Developed by **Shaheel Hassan** — [github.com/shaheelhassan](https://github.com/shaheelhassan)
 
-![MeshX Workspace](docs/screenshot-generate.jpg)
+![MeshX Workspace](docs/01-workspace-original.jpg)
 
-[Project Overview](docs/OVERVIEW.md) · [Screenshot](docs/screenshot-generate.jpg) · [MIT License](LICENSE)
+[Project Overview](docs/OVERVIEW.md) · [Screenshots](#screenshots) · [MIT License](LICENSE)
 
 ---
 
@@ -96,6 +96,25 @@ npm run dev
    - Toggle **Spin**, **Wire**, **Grid**, or **Reset view** from the bottom bar.
    - Download **GLB** or **OBJ** directly from the viewer bar or the **Drafts / Generations** cards.
 7. Manage drafts via the sidebar **`•••`** menu (**Pin**, **Rename / Description**, **Duplicate**, **Archive**, **Delete**).
+
+---
+
+## Screenshots
+
+### Workspace & Live Edit Inspector
+| Original Material | Solid Color & Material |
+| --- | --- |
+| ![Workspace Original](docs/01-workspace-original.jpg) | ![Workspace Color Material](docs/02-workspace-color-material.jpg) |
+
+### Archives & Settings
+| Archives | Settings |
+| --- | --- |
+| ![Archives](docs/03-archives.png) | ![Settings](docs/04-settings.png) |
+
+### Legal & License
+| Privacy Policy | Terms & Conditions | MIT License |
+| --- | --- | --- |
+| ![Privacy Policy](docs/05-privacy-policy.png) | ![Terms & Conditions](docs/06-terms-conditions.png) | ![MIT License](docs/07-mit-license.png) |
 
 ---
 
