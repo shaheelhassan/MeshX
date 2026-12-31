@@ -1,0 +1,15 @@
+fastapi>=0.110.0
+uvicorn>=0.29.0
+python-multipart>=0.0.9
+torch>=2.1.0
+torchvision>=0.16.0
+transformers>=4.38.0
+einops>=0.7.0
+omegaconf>=2.3.0
+trimesh>=4.0.0
+scikit-image>=0.22.0
+scipy>=1.11.0
+pillow>=10.0.0
+psutil>=5.9.0
+rembg>=2.0.50
+onnxruntime>=1.17.0

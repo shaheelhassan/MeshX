@@ -1,0 +1,1755 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/Icon";
+import { ModelViewer } from "@/components/ModelViewer";
+import { Select } from "@/components/Select";
+import {
+  assetUrl,
+  createDraft,
+  deleteDraft,
+  deleteModel,
+  Draft,
+  fetchDrafts,
+  fetchJob,
+  fetchModels,
+  fetchSystem,
+  GeneratedModel,
+  JobStatus,
+  loadModel,
+  ModelStatus,
+  startGeneration,
+  SystemInfo,
+  unloadModel,
+  updateDraft,
+  updateModel,
+} from "@/lib/api";
+
+type Tab = "generate" | "drafts" | "archives" | "system";
+
+export default function Home() {
+  const [tab, setTab] = useState<Tab>("generate");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [draftsView, setDraftsView] = useState<"grid" | "table">("grid");
+
+  const [system, setSystem] = useState<SystemInfo | null>(null);
+  const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
+  const [backendOnline, setBackendOnline] = useState(false);
+
+  // Drafts & models
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [models, setModels] = useState<GeneratedModel[]>([]);
+  const [activeModel, setActiveModel] = useState<GeneratedModel | null>(null);
+
+  // Inline CRUD & Modal state
+  const [newDraftName, setNewDraftName] = useState("");
+  const [newDraftDesc, setNewDraftDesc] = useState("");
+  const [createDraftOpen, setCreateDraftOpen] = useState(false);
+  const [draftSearch, setDraftSearch] = useState("");
+  const [editingDraft, setEditingDraft] = useState<{
+    id: string;
+    name: string;
+    description: string;
+  } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{
+    type: "draft" | "model";
+    id: string;
+    name: string;
+  } | null>(null);
+  const [editingModelId, setEditingModelId] = useState<string | null>(null);
+  const [editingModelName, setEditingModelName] = useState("");
+  const [draftMenu, setDraftMenu] = useState<{
+    draft: Draft;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  // Generation state
+  const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [device, setDevice] = useState<string>("auto");
+  const [resolution, setResolution] = useState<number>(192);
+  const [chunkSize, setChunkSize] = useState<number>(16384);
+  const [threshold, setThreshold] = useState<number>(25);
+  const [smoothIterations, setSmoothIterations] = useState<number>(8);
+  const [bakeTexture, setBakeTexture] = useState<boolean>(true);
+  const [textureResolution, setTextureResolution] = useState<number>(1024);
+  const [removeBg, setRemoveBg] = useState<boolean>(true);
+  const [fgRatio, setFgRatio] = useState<number>(0.85);
+  const [dragging, setDragging] = useState(false);
+
+  // Job state
+  const [job, setJob] = useState<JobStatus | null>(null);
+  const [busyModelAction, setBusyModelAction] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const refreshSystem = useCallback(async () => {
+    try {
+      const data = await fetchSystem();
+      setSystem(data.system);
+      setModelStatus(data.model);
+      setBackendOnline(true);
+    } catch {
+      setBackendOnline(false);
+    }
+  }, []);
+
+  const refreshAllData = useCallback(async (preferredDraftId?: string | null) => {
+    try {
+      const [draftList, modelList] = await Promise.all([fetchDrafts(), fetchModels()]);
+      setDrafts(draftList);
+      setModels(modelList);
+
+      const targetId = preferredDraftId ?? activeDraftId;
+      let resolvedDraft = draftList.find((d) => d.id === targetId) || draftList[0] || null;
+      if (resolvedDraft) {
+        setActiveDraftId(resolvedDraft.id);
+        setActiveModel((prev) => {
+          if (prev && resolvedDraft!.models.some((m) => m.id === prev.id)) return prev;
+          return resolvedDraft!.models[0] || null;
+        });
+      } else {
+        setActiveDraftId(null);
+        setActiveModel(null);
+      }
+    } catch {
+      // ignore
+    }
+  }, [activeDraftId]);
+
+  useEffect(() => {
+    refreshSystem();
+    refreshAllData();
+    const id = setInterval(refreshSystem, 8000);
+    return () => clearInterval(id);
+  }, [refreshSystem]);
+
+  // Apply recommended hardware settings once on initial detect
+  const appliedRec = useRef(false);
+  useEffect(() => {
+    if (system && !appliedRec.current) {
+      appliedRec.current = true;
+      setResolution(system.recommended.mc_resolution);
+      setChunkSize(system.recommended.chunk_size);
+    }
+  }, [system]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, [previewUrl]);
+
+  const activeDraft = drafts.find((d) => d.id === activeDraftId) || null;
+
+  const handleFile = (f: File | undefined | null) => {
+    if (!f || !f.type.startsWith("image/")) return;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setFile(f);
+    setPreviewUrl(URL.createObjectURL(f));
+    setErrorMsg(null);
+  };
+
+  const clearUploadState = () => {
+    setFile(null);
+    setPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setJob(null);
+    setErrorMsg(null);
+  };
+
+  const handleCreateDraft = async (nameInput?: string, descInput?: string) => {
+    const clean = (nameInput ?? newDraftName).trim() || `Draft ${drafts.length + 1}`;
+    const desc = (descInput ?? newDraftDesc).trim();
+    try {
+      const created = await createDraft(clean, desc);
+      setNewDraftName("");
+      setNewDraftDesc("");
+      setActiveDraftId(created.id);
+      setActiveModel(null);
+      clearUploadState();
+      await refreshAllData(created.id);
+      return created;
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "Failed to create draft");
+      return null;
+    }
+  };
+
+  const handleSaveDraftEdit = async () => {
+    if (!editingDraft) return;
+    const clean = editingDraft.name.trim();
+    if (!clean) return;
+    try {
+      await updateDraft(editingDraft.id, {
+        name: clean,
+        description: editingDraft.description.trim(),
+      });
+      setEditingDraft(null);
+      await refreshAllData(activeDraftId);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "Failed to update draft");
+    }
+  };
+
+  const handleTogglePinDraft = async (d: Draft) => {
+    setDraftMenu(null);
+    try {
+      await updateDraft(d.id, { pinned: !d.pinned });
+      await refreshAllData(activeDraftId);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "Failed to pin draft");
+    }
+  };
+
+  const handleToggleArchiveDraft = async (d: Draft) => {
+    setDraftMenu(null);
+    try {
+      await updateDraft(d.id, { archived: !d.archived });
+      await refreshAllData(activeDraftId === d.id && !d.archived ? null : activeDraftId);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "Failed to archive draft");
+    }
+  };
+
+  const handleDuplicateDraft = async (d: Draft) => {
+    setDraftMenu(null);
+    await handleCreateDraft(`${d.name} copy`, d.description || "");
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!confirmDelete) return;
+    const target = confirmDelete;
+    setConfirmDelete(null);
+    if (target.type === "draft") {
+      await handleDeleteDraft(target.id);
+    } else {
+      await handleDeleteModel(target.id);
+    }
+  };
+
+  const handleDeleteDraft = async (id: string) => {
+    try {
+      await deleteDraft(id);
+      const nextId = activeDraftId === id ? null : activeDraftId;
+      await refreshAllData(nextId);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "Failed to delete draft");
+    }
+  };
+
+  const handleRenameModel = async (id: string) => {
+    const clean = editingModelName.trim();
+    if (!clean) {
+      setEditingModelId(null);
+      return;
+    }
+    try {
+      const updated = await updateModel(id, { name: clean });
+      setEditingModelId(null);
+      if (activeModel?.id === id) setActiveModel(updated);
+      await refreshAllData(activeDraftId);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "Failed to rename model");
+    }
+  };
+
+  const handleMoveModel = async (id: string, draftId: string) => {
+    try {
+      await updateModel(id, { draft_id: draftId });
+      await refreshAllData(activeDraftId);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "Failed to move model");
+    }
+  };
+
+  const handleDeleteModel = async (id: string) => {
+    await deleteModel(id);
+    if (activeModel?.id === id) setActiveModel(null);
+    await refreshAllData(activeDraftId);
+  };
+
+  const handleSelectDraft = (draftId: string) => {
+    setActiveDraftId(draftId);
+    const found = drafts.find((d) => d.id === draftId);
+    setActiveModel(found?.models[0] || null);
+    clearUploadState();
+  };
+
+  const handleGenerate = async () => {
+    if (!file || !backendOnline) return;
+    setErrorMsg(null);
+
+    let targetDraftId = activeDraftId;
+    if (!targetDraftId) {
+      const created = await handleCreateDraft("Draft 1");
+      targetDraftId = created?.id || null;
+    }
+
+    setJob({
+      id: "",
+      status: "queued",
+      progress: 0,
+      stage: "Starting",
+      device,
+      error: null,
+      result: null,
+      duration_s: null,
+    });
+
+    try {
+      const { job_id } = await startGeneration({
+        file,
+        device,
+        mc_resolution: resolution,
+        chunk_size: chunkSize,
+        threshold,
+        remove_bg: removeBg,
+        foreground_ratio: fgRatio,
+        smooth_iterations: smoothIterations,
+        bake_texture: bakeTexture,
+        texture_resolution: textureResolution,
+        draft_id: targetDraftId,
+      });
+
+      if (pollRef.current) clearInterval(pollRef.current);
+      pollRef.current = setInterval(async () => {
+        try {
+          const st = await fetchJob(job_id);
+          setJob(st);
+          if (st.status === "completed") {
+            if (pollRef.current) clearInterval(pollRef.current);
+            if (st.result) {
+              setActiveModel(st.result);
+              setActiveDraftId(st.result.draft_id || targetDraftId);
+              await refreshAllData(st.result.draft_id || targetDraftId);
+              refreshSystem();
+            }
+          } else if (st.status === "failed") {
+            if (pollRef.current) clearInterval(pollRef.current);
+            setErrorMsg(st.error || "Generation failed");
+          }
+        } catch {
+          // keep polling briefly
+        }
+      }, 1000);
+    } catch (e) {
+      setJob(null);
+      setErrorMsg(e instanceof Error ? e.message : "Failed to start job");
+    }
+  };
+
+  const handleLoadModel = async (target: string) => {
+    setBusyModelAction(true);
+    setErrorMsg(null);
+    try {
+      const res = await loadModel(target);
+      setModelStatus(res.model);
+      await refreshSystem();
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "Failed to load model");
+    } finally {
+      setBusyModelAction(false);
+    }
+  };
+
+  const handleUnloadModel = async () => {
+    setBusyModelAction(true);
+    try {
+      const res = await unloadModel();
+      setModelStatus(res.model);
+      await refreshSystem();
+    } finally {
+      setBusyModelAction(false);
+    }
+  };
+
+  const formatDraftSize = (d: Draft) => {
+    const totalMb = d.models.reduce((acc, m) => acc + (m.glb_size_mb || 0), 0);
+    return totalMb > 0 ? `${totalMb.toFixed(2)} MB` : "0 MB";
+  };
+
+  const isGenerating = job?.status === "queued" || job?.status === "processing";
+
+  return (
+    <div className="flex h-screen w-screen bg-white text-black overflow-hidden">
+      {/* Collapsible Sidebar */}
+      <aside
+        className={`relative z-30 shrink-0 flex flex-col justify-between bg-[#f4f4f5] py-3 transition-all duration-200 ${
+          sidebarOpen ? "w-52 px-3" : "w-16 items-center"
+        }`}
+      >
+        <div className={`flex flex-col flex-1 min-h-0 ${sidebarOpen ? "" : "items-center"}`}>
+          {/* Brand + Toggle */}
+          <div
+            className={`flex items-center mb-4 ${
+              sidebarOpen ? "justify-between px-2" : "flex-col gap-2"
+            }`}
+          >
+            {sidebarOpen ? (
+              <span className="text-[17px] font-semibold tracking-tight text-black whitespace-nowrap">
+                MeshX
+              </span>
+            ) : (
+              <img
+                src="/logo.png"
+                alt="MeshX"
+                className="w-8 h-8 rounded-lg object-contain select-none"
+              />
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((v) => !v)}
+              aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-600 hover:bg-zinc-200 hover:text-black transition-colors cursor-pointer"
+            >
+              <Icon name={sidebarOpen ? "left_panel_close" : "left_panel_open"} size={18} />
+            </button>
+          </div>
+
+          {/* Primary Action: + Create new */}
+          <nav className={`flex flex-col gap-1.5 w-full ${sidebarOpen ? "" : "items-center"}`}>
+            <div className="group relative">
+              <button
+                type="button"
+                onClick={async () => {
+                  const created = await handleCreateDraft();
+                  if (created) setTab("generate");
+                }}
+                aria-label="Create new"
+                className={`flex items-center rounded-lg transition-colors cursor-pointer bg-black text-white hover:bg-zinc-800 ${
+                  sidebarOpen
+                    ? "w-full h-10 px-3 gap-2.5 justify-start"
+                    : "w-10 h-10 justify-center"
+                }`}
+              >
+                <Icon name="add" size={20} />
+                {sidebarOpen && (
+                  <span className="text-xs font-medium whitespace-nowrap">Create new</span>
+                )}
+              </button>
+              {!sidebarOpen && (
+                <span className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-3 px-3 py-1.5 rounded-lg bg-black text-white text-xs font-medium whitespace-nowrap opacity-0 translate-x-[-4px] group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-150 shadow-sm">
+                  Create new
+                </span>
+              )}
+            </div>
+
+            {!sidebarOpen && (
+              <div className="group relative">
+                <button
+                  type="button"
+                  onClick={() => setTab("drafts")}
+                  aria-label="Drafts"
+                  className={`flex items-center justify-center w-10 h-10 rounded-lg transition-colors cursor-pointer ${
+                    tab === "drafts"
+                      ? "bg-zinc-200 text-black"
+                      : "text-zinc-600 hover:bg-zinc-200 hover:text-black"
+                  }`}
+                >
+                  <Icon name="folder" size={20} />
+                </button>
+                <span className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-3 px-3 py-1.5 rounded-lg bg-black text-white text-xs font-medium whitespace-nowrap opacity-0 translate-x-[-4px] group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-150 shadow-sm">
+                  Drafts
+                </span>
+              </div>
+            )}
+          </nav>
+
+          {/* Drafts Section */}
+          {sidebarOpen && (
+            <div className="mt-4 flex-1 min-h-0 flex flex-col">
+              <button
+                type="button"
+                onClick={() => setTab("drafts")}
+                className={`flex items-center px-3 py-1.5 mb-1 rounded-lg text-[10px] font-semibold uppercase tracking-wider cursor-pointer ${
+                  tab === "drafts" ? "text-black" : "text-zinc-400"
+                }`}
+              >
+                <span>Generations</span>
+              </button>
+
+              <div className="flex flex-col gap-0.5 overflow-y-auto pr-0.5">
+                {drafts
+                  .filter((d) => !d.archived)
+                  .map((d) => {
+                    const selected = tab === "generate" && activeDraftId === d.id;
+                    const menuOpen = draftMenu?.draft.id === d.id;
+                    return (
+                      <div
+                        key={d.id}
+                        className={`group flex items-center gap-2 rounded-lg pl-3 pr-1 h-9 transition-colors cursor-pointer ${
+                          selected || menuOpen
+                            ? "bg-zinc-200 text-black font-medium"
+                            : "text-zinc-600 hover:bg-zinc-200/70 hover:text-black"
+                        }`}
+                        onClick={() => {
+                          handleSelectDraft(d.id);
+                          setTab("generate");
+                        }}
+                      >
+                        <Icon name="folder" size={16} className="shrink-0 opacity-70" />
+                        <span className="text-xs truncate flex-1">{d.name}</span>
+                        {d.pinned && (
+                          <Icon
+                            name="keep"
+                            size={13}
+                            className={`shrink-0 text-zinc-500 ${
+                              menuOpen ? "hidden" : "group-hover:hidden"
+                            }`}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setDraftMenu((prev) =>
+                              prev?.draft.id === d.id
+                                ? null
+                                : {
+                                    draft: d,
+                                    x: Math.min(rect.right + 6, window.innerWidth - 210),
+                                    y: Math.min(rect.top, window.innerHeight - 240),
+                                  }
+                            );
+                          }}
+                          aria-label="Draft options"
+                          className={`${
+                            menuOpen ? "flex" : "hidden group-hover:flex"
+                          } w-7 h-7 rounded-md items-center justify-center hover:bg-zinc-300 transition-colors cursor-pointer shrink-0`}
+                        >
+                          <Icon name="more_horiz" size={16} />
+                        </button>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Archives & Settings icons at bottom of sidebar */}
+        <div
+          className={`flex gap-1.5 ${
+            sidebarOpen ? "justify-end px-1" : "flex-col items-center"
+          }`}
+        >
+          <div className="group relative">
+            <button
+              type="button"
+              onClick={() => setTab("archives")}
+              aria-label="Archives"
+              className={`w-10 h-10 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                tab === "archives"
+                  ? "bg-black text-white"
+                  : "text-zinc-600 hover:bg-zinc-200 hover:text-black"
+              }`}
+            >
+              <Icon name="archive" size={20} />
+            </button>
+            {!sidebarOpen && (
+              <span className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-3 px-3 py-1.5 rounded-lg bg-black text-white text-xs font-medium whitespace-nowrap opacity-0 translate-x-[-4px] group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-150 shadow-sm">
+                Archives
+              </span>
+            )}
+          </div>
+
+          <div className="group relative">
+            <button
+              type="button"
+              onClick={() => setTab("system")}
+              aria-label="Settings"
+              className={`w-10 h-10 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                tab === "system"
+                  ? "bg-black text-white"
+                  : "text-zinc-600 hover:bg-zinc-200 hover:text-black"
+              }`}
+            >
+              <Icon name="settings" size={20} />
+            </button>
+            {!sidebarOpen && (
+              <span className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-3 px-3 py-1.5 rounded-lg bg-black text-white text-xs font-medium whitespace-nowrap opacity-0 translate-x-[-4px] group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-150 shadow-sm">
+                Settings
+              </span>
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex-1 flex flex-col min-w-0 bg-white">
+        {/* Top Bar (Drafts & System tabs only) */}
+        {tab !== "generate" && (
+          <header className="h-12 shrink-0 px-5 flex items-center justify-between">
+            <h1 className="text-sm font-semibold capitalize">
+              {tab === "system" ? "Settings" : tab}
+            </h1>
+          </header>
+        )}
+
+        {/* GENERATE TAB */}
+        {tab === "generate" && (
+          <div className="flex-1 grid grid-cols-1 lg:grid-cols-[330px_1fr] gap-4 p-4 min-h-0 overflow-y-auto lg:overflow-hidden">
+            {/* Controls Column */}
+            <div className="flex flex-col gap-3.5 overflow-y-auto pr-1">
+              {/* Active Draft Name */}
+              <div className="px-1 text-sm font-semibold text-black truncate">
+                {activeDraft ? activeDraft.name : "New Draft"}
+              </div>
+
+              {/* Upload Zone */}
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragging(false);
+                  handleFile(e.dataTransfer.files?.[0]);
+                }}
+                className={`relative aspect-square w-full max-h-[240px] rounded-xl flex flex-col items-center justify-center cursor-pointer transition-colors overflow-hidden ${
+                  dragging ? "bg-zinc-200" : "bg-[#f4f4f5] hover:bg-zinc-200/70"
+                }`}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => handleFile(e.target.files?.[0])}
+                />
+                {previewUrl ? (
+                  <>
+                    <img
+                      src={previewUrl}
+                      alt="Reference"
+                      className="w-full h-full object-contain p-3"
+                    />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setFile(null);
+                        if (previewUrl) URL.revokeObjectURL(previewUrl);
+                        setPreviewUrl(null);
+                      }}
+                      className="absolute top-2.5 right-2.5 w-7 h-7 rounded-lg bg-white flex items-center justify-center hover:bg-black hover:text-white transition-colors cursor-pointer"
+                    >
+                      <Icon name="close" size={16} />
+                    </button>
+                  </>
+                ) : activeModel?.input_url ? (
+                  <img
+                    src={assetUrl(activeModel.input_url)}
+                    alt={activeModel.name}
+                    className="w-full h-full object-contain p-3"
+                  />
+                ) : (
+                  <div className="flex flex-col items-center gap-2 text-zinc-500">
+                    <Icon name="upload" size={28} />
+                    <span className="text-xs font-medium text-black">Upload image</span>
+                    <span className="text-[11px] text-zinc-400">PNG · JPG · WEBP</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Parameters */}
+              <div className="bg-[#fafafa] rounded-xl p-4 space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-zinc-700">Device</label>
+                  <Select
+                    value={device}
+                    onChange={setDevice}
+                    className="w-24"
+                    options={[
+                      { value: "auto", label: "Auto" },
+                      ...(system?.cuda_available ? [{ value: "cuda:0", label: "CUDA" }] : []),
+                      { value: "cpu", label: "CPU" },
+                    ]}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-zinc-700">Resolution</span>
+                    <span className="font-medium text-black">{resolution}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={64}
+                    max={256}
+                    step={32}
+                    value={resolution}
+                    onChange={(e) => setResolution(Number(e.target.value))}
+                    className="w-full"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-zinc-700">Chunk Size</span>
+                    <span className="font-medium text-black">{chunkSize}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={4096}
+                    max={65536}
+                    step={4096}
+                    value={chunkSize}
+                    onChange={(e) => setChunkSize(Number(e.target.value))}
+                    className="w-full"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-zinc-700">Smooth</span>
+                    <span className="font-medium text-black">{smoothIterations}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={20}
+                    step={1}
+                    value={smoothIterations}
+                    onChange={(e) => setSmoothIterations(Number(e.target.value))}
+                    className="w-full"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-zinc-700">Threshold</span>
+                    <span className="font-medium text-black">{threshold}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={50}
+                    step={1}
+                    value={threshold}
+                    onChange={(e) => setThreshold(Number(e.target.value))}
+                    className="w-full"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-zinc-700">Foreground</span>
+                    <span className="font-medium text-black">{fgRatio.toFixed(2)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={0.95}
+                    step={0.05}
+                    value={fgRatio}
+                    onChange={(e) => setFgRatio(Number(e.target.value))}
+                    className="w-full"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between pt-0.5">
+                  <span className="text-xs font-medium text-zinc-700">UV texture bake</span>
+                  <button
+                    type="button"
+                    onClick={() => setBakeTexture((v) => !v)}
+                    className={`w-10 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
+                      bakeTexture ? "bg-black" : "bg-zinc-200"
+                    }`}
+                  >
+                    <span
+                      className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                        bakeTexture ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {bakeTexture && (
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-zinc-700">Texture size</label>
+                    <Select
+                      value={String(textureResolution)}
+                      onChange={(v) => setTextureResolution(Number(v))}
+                      className="w-24"
+                      options={[
+                        { value: "512", label: "512" },
+                        { value: "1024", label: "1024" },
+                        { value: "2048", label: "2048" },
+                      ]}
+                    />
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between pt-0.5">
+                  <span className="text-xs font-medium text-zinc-700">Remove background</span>
+                  <button
+                    type="button"
+                    onClick={() => setRemoveBg((v) => !v)}
+                    className={`w-10 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
+                      removeBg ? "bg-black" : "bg-zinc-200"
+                    }`}
+                  >
+                    <span
+                      className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                        removeBg ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              {/* Generate Button */}
+              <button
+                type="button"
+                disabled={!file || !backendOnline || isGenerating}
+                onClick={handleGenerate}
+                className="w-full h-11 shrink-0 rounded-xl bg-black text-white text-sm font-medium flex items-center justify-center gap-2 hover:bg-zinc-800 disabled:bg-zinc-200 disabled:text-zinc-400 transition-colors cursor-pointer disabled:cursor-not-allowed"
+              >
+                {isGenerating ? (
+                  <>
+                    <Icon name="progress_activity" size={18} className="animate-spin" />
+                    <span>{job?.progress ?? 0}%</span>
+                  </>
+                ) : (
+                  <>
+                    <Icon name="auto_awesome" size={18} />
+                    <span>Generate 3D</span>
+                  </>
+                )}
+              </button>
+
+              {isGenerating && job && (
+                <div className="space-y-1.5">
+                  <div className="w-full h-1.5 bg-zinc-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-black transition-all duration-300"
+                      style={{ width: `${job.progress}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                    <span>{job.stage}</span>
+                    <span className="uppercase">{job.device}</span>
+                  </div>
+                </div>
+              )}
+
+              {errorMsg && (
+                <div className="px-3 py-2.5 rounded-lg text-xs text-black bg-zinc-100 flex items-start gap-2">
+                  <Icon name="error" size={16} className="shrink-0 mt-0.5" />
+                  <span className="break-words">{errorMsg}</span>
+                </div>
+              )}
+
+              {activeModel && (
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="bg-[#fafafa] rounded-lg p-2.5">
+                    <div className="text-[10px] text-zinc-400 uppercase">Vertices</div>
+                    <div className="text-xs font-semibold mt-0.5">
+                      {activeModel.vertices.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="bg-[#fafafa] rounded-lg p-2.5">
+                    <div className="text-[10px] text-zinc-400 uppercase">Faces</div>
+                    <div className="text-xs font-semibold mt-0.5">
+                      {activeModel.faces.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="bg-[#fafafa] rounded-lg p-2.5">
+                    <div className="text-[10px] text-zinc-400 uppercase">Time</div>
+                    <div className="text-xs font-semibold mt-0.5">
+                      {activeModel.duration_s}s
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 3D Viewport */}
+            <div className="min-h-[420px] lg:min-h-0 h-full">
+              <ModelViewer
+                url={activeModel ? assetUrl(activeModel.glb_url) : null}
+                glbUrl={activeModel ? assetUrl(activeModel.glb_url) : null}
+                objUrl={activeModel ? assetUrl(activeModel.obj_url) : null}
+                modelName={activeModel?.name ?? null}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* DRAFTS & MODELS TAB (Merged Full CRUD) */}
+        {tab === "drafts" && (
+          <div className="flex-1 p-5 overflow-y-auto space-y-6 flex flex-col">
+            {/* Clean Unified Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <Icon
+                  name="search"
+                  size={16}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
+                />
+                <input
+                  type="text"
+                  value={draftSearch}
+                  onChange={(e) => setDraftSearch(e.target.value)}
+                  placeholder="Search drafts"
+                  className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#f4f4f5] text-xs font-medium outline-none placeholder:text-zinc-400"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-0.5 bg-[#f4f4f5] rounded-lg p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setDraftsView("grid")}
+                    title="Grid view"
+                    aria-label="Grid view"
+                    className={`flex items-center justify-center w-8 h-8 rounded-md transition-colors cursor-pointer ${
+                      draftsView === "grid"
+                        ? "bg-black text-white"
+                        : "text-zinc-600 hover:text-black"
+                    }`}
+                  >
+                    <Icon name="grid_view" size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDraftsView("table")}
+                    title="Table view"
+                    aria-label="Table view"
+                    className={`flex items-center justify-center w-8 h-8 rounded-md transition-colors cursor-pointer ${
+                      draftsView === "table"
+                        ? "bg-black text-white"
+                        : "text-zinc-600 hover:text-black"
+                    }`}
+                  >
+                    <Icon name="table_rows" size={16} />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const created = await handleCreateDraft();
+                    if (created) setTab("generate");
+                  }}
+                  className="h-9 px-3.5 rounded-lg bg-black text-white text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <Icon name="add" size={16} />
+                  <span>Create</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Drafts Grid / Table */}
+            {(() => {
+              const q = draftSearch.trim().toLowerCase();
+              const activeDrafts = drafts.filter((d) => !d.archived);
+              const filteredDrafts = q
+                ? activeDrafts.filter(
+                    (d) =>
+                      d.name.toLowerCase().includes(q) ||
+                      (d.description || "").toLowerCase().includes(q)
+                  )
+                : activeDrafts;
+
+              if (filteredDrafts.length === 0) {
+                return (
+                  <div className="flex-1 min-h-[320px] rounded-2xl bg-[#fafafa] flex flex-col items-center justify-center gap-3 text-center px-6">
+                    <div className="w-12 h-12 rounded-xl bg-white flex items-center justify-center text-zinc-400">
+                      <Icon name="folder" size={24} />
+                    </div>
+                    <div className="text-sm font-medium text-black">
+                      {q ? "No matching drafts" : "No drafts yet"}
+                    </div>
+                    {!q && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const created = await handleCreateDraft();
+                          if (created) setTab("generate");
+                        }}
+                        className="mt-1 h-9 px-4 rounded-lg bg-black text-white text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-800 transition-colors cursor-pointer"
+                      >
+                        <Icon name="add" size={16} />
+                        <span>Create draft</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              }
+
+              return draftsView === "grid" ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {filteredDrafts.map((d) => {
+                  const isCurrent = activeDraftId === d.id;
+                  return (
+                    <div
+                      key={d.id}
+                      className={`rounded-xl overflow-hidden flex flex-col ${
+                        isCurrent ? "bg-zinc-100" : "bg-[#fafafa]"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSelectDraft(d.id);
+                          setTab("generate");
+                        }}
+                        className="aspect-[4/3] bg-[#f4f4f5] p-3 flex items-center justify-center cursor-pointer hover:bg-zinc-200/60 transition-colors"
+                      >
+                        {d.thumbnail_url ? (
+                          <div className="grid grid-cols-2 gap-1.5 w-full h-full">
+                            {d.models.slice(0, 4).map((m) => (
+                              <div
+                                key={m.id}
+                                className="bg-white rounded-lg overflow-hidden flex items-center justify-center p-1"
+                              >
+                                <img
+                                  src={assetUrl(m.processed_url)}
+                                  alt={m.name}
+                                  className="w-full h-full object-contain"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <Icon name="folder" size={32} className="text-zinc-300" />
+                        )}
+                      </button>
+
+                      <div className="p-3 space-y-2 flex-1 flex flex-col justify-between">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold truncate">{d.name}</span>
+                            <span className="text-[11px] text-zinc-400 shrink-0">
+                              {formatDraftSize(d)}
+                            </span>
+                          </div>
+                          {d.description && (
+                            <p className="text-[11px] text-zinc-500 line-clamp-2">
+                              {d.description}
+                            </p>
+                          )}
+                          <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                            <span>
+                              {d.model_count} {d.model_count === 1 ? "object" : "objects"}
+                            </span>
+                            <span>{d.updated_at}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleSelectDraft(d.id);
+                              setTab("generate");
+                            }}
+                            className="flex-1 h-8 rounded-lg bg-black text-white text-xs font-medium hover:bg-zinc-800 transition-colors cursor-pointer"
+                          >
+                            Open
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingDraft({
+                                id: d.id,
+                                name: d.name,
+                                description: d.description || "",
+                              })
+                            }
+                            title="Edit draft"
+                            className="w-8 h-8 rounded-lg bg-white text-zinc-700 flex items-center justify-center hover:bg-zinc-200 transition-colors cursor-pointer"
+                          >
+                            <Icon name="edit" size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmDelete({ type: "draft", id: d.id, name: d.name })
+                            }
+                            title="Delete draft"
+                            className="w-8 h-8 rounded-lg bg-white text-zinc-700 flex items-center justify-center hover:bg-black hover:text-white transition-colors cursor-pointer"
+                          >
+                            <Icon name="delete" size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="bg-[#fafafa] rounded-xl overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                      <th className="py-3 px-4">Draft</th>
+                      <th className="py-3 px-4">Description</th>
+                      <th className="py-3 px-4">Objects</th>
+                      <th className="py-3 px-4">Size</th>
+                      <th className="py-3 px-4">Updated</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-xs">
+                    {filteredDrafts.map((d) => {
+                      const isCurrent = activeDraftId === d.id;
+                      return (
+                        <tr
+                          key={d.id}
+                          onClick={() => {
+                            handleSelectDraft(d.id);
+                            setTab("generate");
+                          }}
+                          className={`transition-colors cursor-pointer ${
+                            isCurrent ? "bg-zinc-100" : "hover:bg-zinc-100/70"
+                          }`}
+                        >
+                          <td className="py-2.5 px-4">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-8 h-8 rounded-lg bg-white flex items-center justify-center overflow-hidden shrink-0">
+                                {d.thumbnail_url ? (
+                                  <img
+                                    src={assetUrl(d.thumbnail_url)}
+                                    alt={d.name}
+                                    className="w-full h-full object-contain p-0.5"
+                                  />
+                                ) : (
+                                  <Icon name="folder" size={16} className="text-zinc-400" />
+                                )}
+                              </div>
+                              <span className="font-semibold text-black">{d.name}</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-4 text-zinc-500 max-w-[260px] truncate">
+                            {d.description || "—"}
+                          </td>
+                          <td className="py-2.5 px-4 text-zinc-700">{d.model_count}</td>
+                          <td className="py-2.5 px-4 font-medium text-black">
+                            {formatDraftSize(d)}
+                          </td>
+                          <td className="py-2.5 px-4 text-zinc-400 whitespace-nowrap">
+                            {d.updated_at}
+                          </td>
+                          <td
+                            className="py-2.5 px-4"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditingDraft({
+                                    id: d.id,
+                                    name: d.name,
+                                    description: d.description || "",
+                                  })
+                                }
+                                title="Edit draft"
+                                className="w-8 h-8 rounded-lg bg-white text-zinc-700 flex items-center justify-center hover:bg-zinc-200 transition-colors cursor-pointer"
+                              >
+                                <Icon name="edit" size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmDelete({ type: "draft", id: d.id, name: d.name })
+                                }
+                                title="Delete draft"
+                                className="w-8 h-8 rounded-lg bg-white text-zinc-700 flex items-center justify-center hover:bg-black hover:text-white transition-colors cursor-pointer"
+                              >
+                                <Icon name="delete" size={15} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              );
+            })()}
+
+            {/* Generations Cards (Download Only) */}
+            {models.length > 0 && (
+              <div className="space-y-3">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  Generations ({models.length})
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {models.map((m) => (
+                    <div
+                      key={m.id}
+                      className="bg-[#fafafa] rounded-xl flex flex-col overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (m.draft_id) setActiveDraftId(m.draft_id);
+                          setActiveModel(m);
+                          setTab("generate");
+                        }}
+                        className="aspect-square bg-[#f4f4f5] p-4 flex items-center justify-center cursor-pointer hover:bg-zinc-200/70 transition-colors"
+                      >
+                        <img
+                          src={assetUrl(m.processed_url)}
+                          alt={m.name}
+                          className="w-full h-full object-contain"
+                        />
+                      </button>
+                      <div className="p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold truncate">{m.name}</span>
+                          <span className="text-[11px] text-zinc-400 shrink-0">
+                            {m.glb_size_mb} MB
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <a
+                            href={assetUrl(m.glb_url)}
+                            download={`${m.name}.glb`}
+                            className="flex-1 h-8 rounded-lg bg-black text-white text-xs font-medium flex items-center justify-center gap-1 hover:bg-zinc-800 transition-colors"
+                          >
+                            <Icon name="download" size={14} />
+                            GLB
+                          </a>
+                          <a
+                            href={assetUrl(m.obj_url)}
+                            download={`${m.name}.obj`}
+                            className="flex-1 h-8 rounded-lg bg-white text-black text-xs font-medium flex items-center justify-center gap-1 hover:bg-zinc-100 transition-colors"
+                          >
+                            <Icon name="download" size={14} />
+                            OBJ
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ARCHIVES TAB */}
+        {tab === "archives" && (
+          <div className="flex-1 p-5 overflow-y-auto flex flex-col">
+            {(() => {
+              const archivedDrafts = drafts.filter((d) => d.archived);
+              if (archivedDrafts.length === 0) {
+                return (
+                  <div className="flex-1 min-h-[320px] rounded-2xl bg-[#fafafa] flex flex-col items-center justify-center gap-3 text-center px-6">
+                    <div className="w-12 h-12 rounded-xl bg-white flex items-center justify-center text-zinc-400">
+                      <Icon name="archive" size={24} />
+                    </div>
+                    <div className="text-sm font-medium text-black">No archived drafts</div>
+                  </div>
+                );
+              }
+              return (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {archivedDrafts.map((d) => (
+                    <div
+                      key={d.id}
+                      className="bg-[#fafafa] rounded-xl overflow-hidden flex flex-col"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSelectDraft(d.id);
+                          setTab("generate");
+                        }}
+                        className="aspect-[4/3] bg-[#f4f4f5] p-3 flex items-center justify-center cursor-pointer hover:bg-zinc-200/60 transition-colors"
+                      >
+                        {d.thumbnail_url ? (
+                          <div className="grid grid-cols-2 gap-1.5 w-full h-full">
+                            {d.models.slice(0, 4).map((m) => (
+                              <div
+                                key={m.id}
+                                className="bg-white rounded-lg overflow-hidden flex items-center justify-center p-1"
+                              >
+                                <img
+                                  src={assetUrl(m.processed_url)}
+                                  alt={m.name}
+                                  className="w-full h-full object-contain"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <Icon name="folder" size={32} className="text-zinc-300" />
+                        )}
+                      </button>
+
+                      <div className="p-3 space-y-2 flex-1 flex flex-col justify-between">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold truncate">{d.name}</span>
+                            <span className="text-[11px] text-zinc-400 shrink-0">
+                              {formatDraftSize(d)}
+                            </span>
+                          </div>
+                          {d.description && (
+                            <p className="text-[11px] text-zinc-500 line-clamp-2">
+                              {d.description}
+                            </p>
+                          )}
+                          <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                            <span>
+                              {d.model_count} {d.model_count === 1 ? "object" : "objects"}
+                            </span>
+                            <span>{d.updated_at}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleArchiveDraft(d)}
+                            className="flex-1 h-8 rounded-lg bg-black text-white text-xs font-medium flex items-center justify-center gap-1.5 hover:bg-zinc-800 transition-colors cursor-pointer"
+                          >
+                            <Icon name="unarchive" size={14} />
+                            Unarchive
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmDelete({ type: "draft", id: d.id, name: d.name })
+                            }
+                            title="Delete draft"
+                            className="w-8 h-8 rounded-lg bg-white text-zinc-700 flex items-center justify-center hover:bg-black hover:text-white transition-colors cursor-pointer"
+                          >
+                            <Icon name="delete" size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* SYSTEM TAB */}
+        {tab === "system" && (
+          <div className="flex-1 p-5 overflow-y-auto space-y-5 max-w-4xl">
+            <section className="bg-[#fafafa] rounded-xl p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Icon name="deployed_code" size={18} />
+                  <h2 className="text-sm font-semibold">Model</h2>
+                </div>
+                <span className="text-xs font-medium px-2.5 py-1 rounded-md bg-white">
+                  {modelStatus?.loaded ? `Loaded · ${modelStatus.device}` : "Not loaded"}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="bg-white rounded-lg p-3">
+                  <div className="text-zinc-400">File</div>
+                  <div className="font-semibold mt-0.5 truncate">image_to_3d.ckpt</div>
+                </div>
+                <div className="bg-white rounded-lg p-3">
+                  <div className="text-zinc-400">Size</div>
+                  <div className="font-semibold mt-0.5">
+                    {modelStatus?.checkpoint_size_gb ?? "—"} GB
+                  </div>
+                </div>
+                <div className="bg-white rounded-lg p-3">
+                  <div className="text-zinc-400">Load Time</div>
+                  <div className="font-semibold mt-0.5">
+                    {modelStatus?.load_time_s ? `${modelStatus.load_time_s}s` : "—"}
+                  </div>
+                </div>
+                <div className="bg-white rounded-lg p-3">
+                  <div className="text-zinc-400">Recommended</div>
+                  <div className="font-semibold mt-0.5 uppercase">
+                    {system?.recommended.device ?? "—"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {system?.cuda_available && (
+                  <button
+                    type="button"
+                    disabled={busyModelAction || !backendOnline}
+                    onClick={() => handleLoadModel("cuda:0")}
+                    className="h-9 px-4 rounded-lg bg-black text-white text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-800 disabled:bg-zinc-200 disabled:text-zinc-400 cursor-pointer"
+                  >
+                    <Icon name="developer_board" size={16} />
+                    Load on CUDA
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={busyModelAction || !backendOnline}
+                  onClick={() => handleLoadModel("cpu")}
+                  className="h-9 px-4 rounded-lg bg-white text-black text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-100 disabled:text-zinc-400 cursor-pointer"
+                >
+                  <Icon name="memory" size={16} />
+                  Load on CPU
+                </button>
+                {modelStatus?.loaded && (
+                  <button
+                    type="button"
+                    disabled={busyModelAction}
+                    onClick={handleUnloadModel}
+                    className="h-9 px-4 rounded-lg bg-white text-black text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-100 cursor-pointer"
+                  >
+                    <Icon name="eject" size={16} />
+                    Unload
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={refreshSystem}
+                  className="ml-auto h-9 px-3 rounded-lg bg-white text-zinc-700 text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-100 cursor-pointer"
+                >
+                  <Icon name="refresh" size={16} />
+                  Refresh
+                </button>
+              </div>
+            </section>
+
+            {system ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <section className="bg-[#fafafa] rounded-xl p-5 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Icon name="developer_board" size={18} />
+                    <h2 className="text-sm font-semibold">GPU / CUDA</h2>
+                  </div>
+                  {system.gpus.length > 0 ? (
+                    system.gpus.map((gpu) => (
+                      <div key={gpu.index} className="space-y-2 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-zinc-500">Device</span>
+                          <span className="font-semibold">{gpu.name}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-zinc-500">CUDA</span>
+                          <span className="font-medium">{system.cuda_version}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-zinc-500">Compute</span>
+                          <span className="font-medium">{gpu.compute_capability}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-zinc-500">VRAM</span>
+                          <span className="font-medium">
+                            {gpu.vram_used_gb} / {gpu.vram_total_gb} GB
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 bg-zinc-200 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-black"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                (gpu.vram_used_gb / Math.max(gpu.vram_total_gb, 0.1)) * 100
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-xs text-zinc-500">No CUDA GPU detected</div>
+                  )}
+                </section>
+
+                <section className="bg-[#fafafa] rounded-xl p-5 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Icon name="memory" size={18} />
+                    <h2 className="text-sm font-semibold">CPU & RAM</h2>
+                  </div>
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between gap-4">
+                      <span className="text-zinc-500">Cores</span>
+                      <span className="font-medium">
+                        {system.cpu.cores_physical}P / {system.cpu.cores_logical}T
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-zinc-500">CPU Load</span>
+                      <span className="font-medium">{system.cpu.usage_percent}%</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-zinc-500">RAM</span>
+                      <span className="font-medium">
+                        {system.ram.used_gb} / {system.ram.total_gb} GB
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 bg-zinc-200 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-black"
+                        style={{ width: `${system.ram.usage_percent}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between pt-1">
+                      <span className="text-zinc-500">PyTorch</span>
+                      <span className="font-medium">{system.torch}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-zinc-500">OS</span>
+                      <span className="font-medium">{system.os}</span>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            ) : (
+              <div className="bg-[#fafafa] rounded-xl p-6 text-xs text-zinc-500">
+                Backend offline. Start server on port 8000.
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* Create Draft Modal */}
+      {createDraftOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setCreateDraftOpen(false)}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await handleCreateDraft();
+              setCreateDraftOpen(false);
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white rounded-2xl p-5 space-y-4 shadow-xl"
+          >
+            <h2 className="text-sm font-semibold">Create draft</h2>
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-zinc-600">Name</label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={newDraftName}
+                  onChange={(e) => setNewDraftName(e.target.value)}
+                  placeholder="Draft name"
+                  className="w-full h-10 px-3 rounded-lg bg-[#f4f4f5] text-xs font-medium outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-zinc-600">Description</label>
+                <textarea
+                  rows={3}
+                  value={newDraftDesc}
+                  onChange={(e) => setNewDraftDesc(e.target.value)}
+                  placeholder="Optional note"
+                  className="w-full px-3 py-2 rounded-lg bg-[#f4f4f5] text-xs outline-none resize-none"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setCreateDraftOpen(false)}
+                className="h-9 px-4 rounded-lg bg-[#f4f4f5] text-xs font-medium text-black hover:bg-zinc-200 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="h-9 px-4 rounded-lg bg-black text-xs font-medium text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                Create
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Draft Context Menu (•••) */}
+      {draftMenu && (
+        <div
+          className="fixed inset-0 z-50"
+          onClick={() => setDraftMenu(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ top: draftMenu.y, left: draftMenu.x }}
+            className="fixed w-48 bg-white rounded-2xl p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.14)] text-xs"
+          >
+            <button
+              type="button"
+              onClick={() => handleTogglePinDraft(draftMenu.draft)}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-zinc-800 hover:bg-zinc-100 transition-colors cursor-pointer"
+            >
+              <Icon
+                name={draftMenu.draft.pinned ? "keep_off" : "keep"}
+                size={16}
+                className="text-zinc-600"
+              />
+              <span>{draftMenu.draft.pinned ? "Unpin" : "Pin"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const d = draftMenu.draft;
+                setDraftMenu(null);
+                setEditingDraft({
+                  id: d.id,
+                  name: d.name,
+                  description: d.description || "",
+                });
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-zinc-800 hover:bg-zinc-100 transition-colors cursor-pointer"
+            >
+              <Icon name="edit" size={16} className="text-zinc-600" />
+              <span>Rename</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDuplicateDraft(draftMenu.draft)}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-zinc-800 hover:bg-zinc-100 transition-colors cursor-pointer"
+            >
+              <Icon name="content_copy" size={16} className="text-zinc-600" />
+              <span>Duplicate</span>
+            </button>
+            <div className="my-1 h-px bg-zinc-100 mx-2" />
+            <button
+              type="button"
+              onClick={() => handleToggleArchiveDraft(draftMenu.draft)}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-zinc-800 hover:bg-zinc-100 transition-colors cursor-pointer"
+            >
+              <Icon
+                name={draftMenu.draft.archived ? "unarchive" : "archive"}
+                size={16}
+                className="text-zinc-600"
+              />
+              <span>{draftMenu.draft.archived ? "Unarchive" : "Archive"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const d = draftMenu.draft;
+                setDraftMenu(null);
+                setConfirmDelete({ type: "draft", id: d.id, name: d.name });
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-black font-medium hover:bg-zinc-100 transition-colors cursor-pointer"
+            >
+              <Icon name="delete" size={16} className="text-black" />
+              <span>Delete</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Draft Modal (Name + Description) */}
+      {editingDraft && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setEditingDraft(null)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSaveDraftEdit();
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white rounded-2xl p-5 space-y-4 shadow-xl"
+          >
+            <h2 className="text-sm font-semibold">Edit draft</h2>
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-zinc-600">Name</label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={editingDraft.name}
+                  onChange={(e) =>
+                    setEditingDraft({ ...editingDraft, name: e.target.value })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-[#f4f4f5] text-xs font-medium outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-zinc-600">Description</label>
+                <textarea
+                  rows={3}
+                  value={editingDraft.description}
+                  onChange={(e) =>
+                    setEditingDraft({ ...editingDraft, description: e.target.value })
+                  }
+                  placeholder="Optional note"
+                  className="w-full px-3 py-2 rounded-xl bg-[#f4f4f5] text-xs outline-none resize-none"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingDraft(null)}
+                className="h-9 px-4 rounded-xl bg-[#f4f4f5] text-xs font-medium text-black hover:bg-zinc-200 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="h-9 px-4 rounded-xl bg-black text-xs font-medium text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Delete Confirmation Popup */}
+      {confirmDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setConfirmDelete(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs bg-white rounded-2xl p-5 space-y-4 shadow-xl"
+          >
+            <div className="space-y-1">
+              <h2 className="text-sm font-semibold">Are you sure you want to delete?</h2>
+              <p className="text-xs text-zinc-500 truncate">{confirmDelete.name}</p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(null)}
+                className="h-9 px-4 rounded-xl bg-[#f4f4f5] text-xs font-medium text-black hover:bg-zinc-200 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                className="h-9 px-4 rounded-xl bg-black text-xs font-medium text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
