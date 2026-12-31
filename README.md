@@ -4,6 +4,8 @@ Local Image-to-3D web studio built with **Python (FastAPI + PyTorch)** and **Nex
 
 Developed by **Shaheel Hassan** — [github.com/shaheelhassan](https://github.com/shaheelhassan)
 
+![MeshX Workspace](docs/screenshot-generate.jpg)
+
 ---
 
 ## AI Model Used
