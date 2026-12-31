@@ -64,6 +64,7 @@ export default function Home() {
     x: number;
     y: number;
   } | null>(null);
+  const [legalModal, setLegalModal] = useState<"privacy" | "terms" | "mit" | null>(null);
 
   // Generation state
   const [file, setFile] = useState<File | null>(null);
@@ -147,12 +148,27 @@ export default function Home() {
 
   const activeDraft = drafts.find((d) => d.id === activeDraftId) || null;
 
-  const handleFile = (f: File | undefined | null) => {
+  const handleFile = async (f: File | undefined | null) => {
     if (!f || !f.type.startsWith("image/")) return;
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setFile(f);
     setPreviewUrl(URL.createObjectURL(f));
     setErrorMsg(null);
+
+    // Auto-name default draft after the uploaded image filename
+    const stem = f.name.replace(/\.[^/.]+$/, "").trim();
+    if (
+      stem &&
+      activeDraft &&
+      /^(Draft\s+\d+|New Draft)$/i.test(activeDraft.name)
+    ) {
+      try {
+        await updateDraft(activeDraft.id, { name: stem });
+        await refreshAllData(activeDraft.id);
+      } catch {
+        // non-blocking
+      }
+    }
   };
 
   const clearUploadState = () => {
@@ -1554,6 +1570,75 @@ export default function Home() {
                   Backend offline
                 </div>
               )}
+              {/* Legal & About */}
+              <section className="bg-[#fafafa] rounded-2xl p-2 flex flex-col">
+                <button
+                  type="button"
+                  onClick={() => setLegalModal("privacy")}
+                  className="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-medium text-black hover:bg-zinc-200/60 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon name="privacy_tip" size={17} className="text-zinc-600" />
+                    Privacy Policy
+                  </span>
+                  <Icon name="chevron_right" size={16} className="text-zinc-400" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLegalModal("terms")}
+                  className="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-medium text-black hover:bg-zinc-200/60 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon name="description" size={17} className="text-zinc-600" />
+                    Terms & Conditions
+                  </span>
+                  <Icon name="chevron_right" size={16} className="text-zinc-400" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLegalModal("mit")}
+                  className="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-medium text-black hover:bg-zinc-200/60 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon name="balance" size={17} className="text-zinc-600" />
+                    MIT License
+                  </span>
+                  <span className="flex items-center gap-1 text-[11px] text-zinc-400">
+                    Free
+                    <Icon name="chevron_right" size={16} />
+                  </span>
+                </button>
+              </section>
+
+              {/* Credits */}
+              <section className="bg-[#fafafa] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-[10px] uppercase tracking-wider text-zinc-400">
+                    Developed by
+                  </div>
+                  <div className="text-sm font-semibold text-black">Shaheel Hassan</div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href="https://github.com/shaheelhassan"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="h-9 px-3.5 rounded-lg bg-black text-white text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-800 transition-colors"
+                  >
+                    <Icon name="code" size={15} />
+                    github.com/shaheelhassan
+                  </a>
+                  <a
+                    href="https://github.com/shaheelhassan/MeshX"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="h-9 px-3.5 rounded-lg bg-white text-black text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-200/70 transition-colors"
+                  >
+                    <Icon name="open_in_new" size={15} />
+                    MeshX
+                  </a>
+                </div>
+              </section>
             </div>
           </div>
         )}
@@ -1750,6 +1835,92 @@ export default function Home() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Legal / License Modal */}
+      {legalModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setLegalModal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[80vh] bg-white rounded-2xl p-5 flex flex-col gap-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold">
+                {legalModal === "privacy"
+                  ? "Privacy Policy"
+                  : legalModal === "terms"
+                  ? "Terms & Conditions"
+                  : "MIT License"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setLegalModal(null)}
+                className="w-8 h-8 rounded-lg bg-[#f4f4f5] flex items-center justify-center hover:bg-zinc-200 transition-colors cursor-pointer"
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto text-xs text-zinc-600 leading-relaxed space-y-3 pr-1">
+              {legalModal === "privacy" && (
+                <>
+                  <p className="font-medium text-black">Last updated: December 31, 2026</p>
+                  <p>
+                    MeshX runs locally on your computer. Uploaded reference images, generated 3D
+                    models (.glb / .obj), and draft metadata are stored directly in your local
+                    workspace (`backend/outputs/`).
+                  </p>
+                  <p>
+                    No images, models, or usage analytics are transmitted to external servers by
+                    MeshX. Deleting a draft or model permanently removes its files from local disk.
+                  </p>
+                </>
+              )}
+
+              {legalModal === "terms" && (
+                <>
+                  <p className="font-medium text-black">Last updated: December 31, 2026</p>
+                  <p>
+                    MeshX is provided as-is under the MIT License for personal, educational, and
+                    commercial use. You are responsible for ensuring you have the right to process
+                    any reference images you upload.
+                  </p>
+                  <p>
+                    The developers are not liable for any damages, data loss, or hardware strain
+                    arising from local model execution.
+                  </p>
+                </>
+              )}
+
+              {legalModal === "mit" && (
+                <pre className="whitespace-pre-wrap font-sans text-xs text-zinc-700 leading-relaxed">
+{`MIT License
+
+Copyright (c) 2026 Shaheel Hassan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`}
+                </pre>
+              )}
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setLegalModal(null)}
+                className="h-9 px-4 rounded-lg bg-black text-white text-xs font-medium hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

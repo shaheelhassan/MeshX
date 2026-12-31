@@ -147,6 +147,13 @@ def bake_texture_from_triplane(
     verts = np.ascontiguousarray(mesh.vertices, dtype=np.float32)
     faces = np.ascontiguousarray(mesh.faces, dtype=np.uint32)
 
+    # Guard against CPU stalls: xatlas on >35k-face meshes takes minutes on laptop CPUs
+    max_bake_faces = 35000
+    if len(faces) > max_bake_faces:
+        raise RuntimeError(
+            f"Mesh has {len(faces)} faces (> {max_bake_faces}); skipping slow CPU UV unwrap and using smooth vertex colors."
+        )
+
     vmapping, indices, uvs = xatlas.parametrize(verts, faces)
     uv_verts = verts[vmapping]
     uv_faces = indices.astype(np.int64)
