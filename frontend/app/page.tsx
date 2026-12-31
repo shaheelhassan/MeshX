@@ -93,7 +93,6 @@ export default function Home() {
   const [meshEdits, setMeshEdits] = useState<MeshEditState>(DEFAULT_MESH_EDITS);
   const [editPanelOpen, setEditPanelOpen] = useState(true);
   const [transparentSnapshot, setTransparentSnapshot] = useState(false);
-  const [exportingGlb, setExportingGlb] = useState(false);
 
   const viewerRef = useRef<ModelViewerHandle>(null);
 
@@ -624,9 +623,9 @@ export default function Home() {
         {tab === "generate" && (
           <div className="flex-1 grid grid-cols-1 lg:grid-cols-[270px_1fr] gap-3 p-3 min-h-0 overflow-y-auto lg:overflow-hidden">
             {/* Controls Column */}
-            <div className="flex flex-col gap-3.5 overflow-y-auto pr-1">
+            <div className="slim-scroll flex flex-col gap-2.5 overflow-y-auto pr-0.5">
               {/* Active Draft Name */}
-              <div className="px-1 text-sm font-semibold text-black truncate">
+              <div className="px-1 text-xs font-semibold text-black truncate">
                 {activeDraft ? activeDraft.name : "New Draft"}
               </div>
 
@@ -643,7 +642,7 @@ export default function Home() {
                   setDragging(false);
                   handleFile(e.dataTransfer.files?.[0]);
                 }}
-                className={`relative aspect-square w-full max-h-[240px] rounded-xl flex flex-col items-center justify-center cursor-pointer transition-colors overflow-hidden ${
+                className={`relative aspect-square w-full max-h-[160px] rounded-xl flex flex-col items-center justify-center cursor-pointer transition-colors overflow-hidden ${
                   dragging ? "bg-zinc-200" : "bg-[#f4f4f5] hover:bg-zinc-200/70"
                 }`}
               >
@@ -690,7 +689,7 @@ export default function Home() {
               </div>
 
               {/* Parameters */}
-              <div className="bg-[#fafafa] rounded-xl p-4 space-y-3.5">
+              <div className="bg-[#fafafa] rounded-xl p-3 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-medium text-zinc-700">Device</label>
                   <Select
@@ -841,7 +840,7 @@ export default function Home() {
                 type="button"
                 disabled={!file || !backendOnline || isGenerating}
                 onClick={handleGenerate}
-                className="w-full h-11 shrink-0 rounded-xl bg-black text-white text-sm font-medium flex items-center justify-center gap-2 hover:bg-zinc-800 disabled:bg-zinc-200 disabled:text-zinc-400 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                className="w-full h-10 shrink-0 rounded-xl bg-black text-white text-xs font-medium flex items-center justify-center gap-2 hover:bg-zinc-800 disabled:bg-zinc-200 disabled:text-zinc-400 transition-colors cursor-pointer disabled:cursor-not-allowed"
               >
                 {isGenerating ? (
                   <>
@@ -916,7 +915,7 @@ export default function Home() {
               {/* Floating Edit Sidebar inside left side of 3D preview */}
               {activeModel && !isGenerating && (
                 editPanelOpen ? (
-                  <aside className="absolute top-3 left-3 bottom-3 z-20 w-48 bg-white/90 backdrop-blur-md rounded-xl p-2.5 flex flex-col gap-2.5 overflow-y-auto shadow-[0_8px_28px_rgba(0,0,0,0.08)]">
+                  <aside className="slim-scroll absolute top-3 left-3 bottom-3 z-20 w-[212px] bg-white/92 backdrop-blur-md rounded-xl p-3 flex flex-col gap-2.5 overflow-y-auto shadow-[0_8px_28px_rgba(0,0,0,0.08)]">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                         Edit
@@ -1188,16 +1187,18 @@ export default function Home() {
                         </button>
                       </div>
 
-                      <div className="flex items-center justify-between pt-0.5">
-                        <span className="text-[11px] font-medium text-zinc-700">Backdrop</span>
-                        <div className="flex items-center gap-1.5">
+                      <div className="space-y-1.5 pt-0.5">
+                        <span className="text-[11px] font-medium text-zinc-700 block">
+                          Backdrop
+                        </span>
+                        <div className="flex items-center gap-2">
                           {["#fafafa", "#ffffff", "#e4e4e7", "#18181b", "#000000"].map((bg) => (
                             <button
                               key={bg}
                               type="button"
                               onClick={() => setMeshEdits((s) => ({ ...s, bgColor: bg }))}
                               style={{ backgroundColor: bg }}
-                              className={`w-4 h-4 rounded-full cursor-pointer ${
+                              className={`w-5 h-5 rounded-full cursor-pointer shrink-0 ${
                                 meshEdits.bgColor === bg
                                   ? "ring-2 ring-black ring-offset-1"
                                   : "ring-1 ring-black/15"
@@ -1259,10 +1260,10 @@ export default function Home() {
 
                     <div className="h-px bg-zinc-200/70" />
 
-                    {/* Export & Snapshot */}
+                    {/* Snapshot */}
                     <div className="space-y-2">
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                        Export
+                        Snapshot
                       </div>
 
                       <div className="flex items-center justify-between">
@@ -1292,38 +1293,11 @@ export default function Home() {
                             transparentSnapshot
                           )
                         }
-                        className="w-full h-8 rounded-lg bg-zinc-100 text-black text-[11px] font-medium flex items-center justify-center gap-1.5 hover:bg-zinc-200 transition-colors cursor-pointer"
+                        className="w-full h-8 rounded-lg bg-black text-white text-[11px] font-medium flex items-center justify-center gap-1.5 hover:bg-zinc-800 transition-colors cursor-pointer"
                       >
                         <Icon name="photo_camera" size={15} />
-                        <span>Snapshot PNG</span>
+                        <span>Save PNG</span>
                       </button>
-
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          disabled={exportingGlb}
-                          onClick={async () => {
-                            setExportingGlb(true);
-                            try {
-                              await viewerRef.current?.exportGLB(activeModel?.name);
-                            } finally {
-                              setExportingGlb(false);
-                            }
-                          }}
-                          className="h-8 rounded-lg bg-black text-white text-[11px] font-medium flex items-center justify-center gap-1 hover:bg-zinc-800 disabled:bg-zinc-300 transition-colors cursor-pointer"
-                        >
-                          <Icon name="download" size={14} />
-                          <span>{exportingGlb ? "..." : "Edited GLB"}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => viewerRef.current?.exportOBJ(activeModel?.name)}
-                          className="h-8 rounded-lg bg-zinc-100 text-black text-[11px] font-medium flex items-center justify-center gap-1 hover:bg-zinc-200 transition-colors cursor-pointer"
-                        >
-                          <Icon name="download" size={14} />
-                          <span>Edited OBJ</span>
-                        </button>
-                      </div>
                     </div>
                   </aside>
                 ) : (

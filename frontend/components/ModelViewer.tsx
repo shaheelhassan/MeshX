@@ -794,22 +794,56 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
           {glbUrl && objUrl && (
             <>
               <div className="w-px h-5 bg-zinc-200 mx-0.5" />
-              <a
-                href={glbUrl}
-                download={`${modelName || "model"}.glb`}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-black text-white text-xs font-medium hover:bg-zinc-800 transition-colors"
+              <button
+                type="button"
+                onClick={() => {
+                  const root = modelRef.current;
+                  if (!root) return;
+                  const exporter = new GLTFExporter();
+                  const name = `${modelName || "model"}.glb`;
+                  exporter.parse(
+                    root,
+                    (result) => {
+                      if (result instanceof ArrayBuffer) {
+                        triggerDownload(
+                          new Blob([result], { type: "model/gltf-binary" }),
+                          name
+                        );
+                      } else {
+                        triggerDownload(
+                          new Blob([JSON.stringify(result)], { type: "application/json" }),
+                          name.replace(/\.glb$/, ".gltf")
+                        );
+                      }
+                    },
+                    () => {},
+                    { binary: true }
+                  );
+                }}
+                title="Download GLB (with current edits)"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-black text-white text-xs font-medium hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 <Icon name="download" size={15} />
                 <span>GLB</span>
-              </a>
-              <a
-                href={objUrl}
-                download={`${modelName || "model"}.obj`}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-zinc-100 text-black text-xs font-medium hover:bg-zinc-200 transition-colors"
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const root = modelRef.current;
+                  if (!root) return;
+                  const exporter = new OBJExporter();
+                  const text = exporter.parse(root);
+                  triggerDownload(
+                    new Blob([text], { type: "text/plain;charset=utf-8" }),
+                    `${modelName || "model"}.obj`
+                  );
+                }}
+                title="Download OBJ (with current edits)"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-zinc-100 text-black text-xs font-medium hover:bg-zinc-200 transition-colors cursor-pointer"
               >
                 <Icon name="download" size={15} />
                 <span>OBJ</span>
-              </a>
+              </button>
             </>
           )}
         </div>
