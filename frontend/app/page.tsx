@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import {
+  CameraPreset,
   DEFAULT_MESH_EDITS,
   MeshEditState,
   ModelViewer,
+  ModelViewerHandle,
 } from "@/components/ModelViewer";
 import { Select } from "@/components/Select";
 import {
@@ -90,6 +92,10 @@ export default function Home() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [meshEdits, setMeshEdits] = useState<MeshEditState>(DEFAULT_MESH_EDITS);
   const [editPanelOpen, setEditPanelOpen] = useState(true);
+  const [transparentSnapshot, setTransparentSnapshot] = useState(false);
+  const [exportingGlb, setExportingGlb] = useState(false);
+
+  const viewerRef = useRef<ModelViewerHandle>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -899,6 +905,7 @@ export default function Home() {
             {/* 3D Viewport with floating left-side vertical Edit Sidebar */}
             <div className="relative min-h-[420px] lg:min-h-0 h-full">
               <ModelViewer
+                ref={viewerRef}
                 url={activeModel ? assetUrl(activeModel.glb_url) : null}
                 glbUrl={activeModel ? assetUrl(activeModel.glb_url) : null}
                 objUrl={activeModel ? assetUrl(activeModel.obj_url) : null}
@@ -1198,6 +1205,124 @@ export default function Home() {
                             />
                           ))}
                         </div>
+                      </div>
+                    </div>
+
+                    <div className="h-px bg-zinc-200/70" />
+
+                    {/* Camera Presets & FOV */}
+                    <div className="space-y-2.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Camera
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1">
+                        {(
+                          [
+                            ["front", "Front"],
+                            ["back", "Back"],
+                            ["left", "Left"],
+                            ["right", "Right"],
+                            ["top", "Top"],
+                            ["iso", "3/4"],
+                          ] as [CameraPreset, string][]
+                        ).map(([preset, label]) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => viewerRef.current?.setCameraPreset(preset)}
+                            className="h-7 rounded-md bg-zinc-100 text-[11px] font-medium text-zinc-700 hover:bg-black hover:text-white transition-colors cursor-pointer"
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-medium text-zinc-700">FOV</span>
+                          <span className="font-medium">{meshEdits.fov}°</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={20}
+                          max={75}
+                          step={1}
+                          value={meshEdits.fov}
+                          onChange={(e) =>
+                            setMeshEdits((s) => ({ ...s, fov: Number(e.target.value) }))
+                          }
+                          className="w-full"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="h-px bg-zinc-200/70" />
+
+                    {/* Export & Snapshot */}
+                    <div className="space-y-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Export
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-medium text-zinc-700">
+                          Transparent PNG
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setTransparentSnapshot((v) => !v)}
+                          className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
+                            transparentSnapshot ? "bg-black" : "bg-zinc-200"
+                          }`}
+                        >
+                          <span
+                            className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                              transparentSnapshot ? "translate-x-4" : "translate-x-0"
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          viewerRef.current?.captureSnapshot(
+                            activeModel?.name,
+                            transparentSnapshot
+                          )
+                        }
+                        className="w-full h-8 rounded-lg bg-zinc-100 text-black text-[11px] font-medium flex items-center justify-center gap-1.5 hover:bg-zinc-200 transition-colors cursor-pointer"
+                      >
+                        <Icon name="photo_camera" size={15} />
+                        <span>Snapshot PNG</span>
+                      </button>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={exportingGlb}
+                          onClick={async () => {
+                            setExportingGlb(true);
+                            try {
+                              await viewerRef.current?.exportGLB(activeModel?.name);
+                            } finally {
+                              setExportingGlb(false);
+                            }
+                          }}
+                          className="h-8 rounded-lg bg-black text-white text-[11px] font-medium flex items-center justify-center gap-1 hover:bg-zinc-800 disabled:bg-zinc-300 transition-colors cursor-pointer"
+                        >
+                          <Icon name="download" size={14} />
+                          <span>{exportingGlb ? "..." : "Edited GLB"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => viewerRef.current?.exportOBJ(activeModel?.name)}
+                          className="h-8 rounded-lg bg-zinc-100 text-black text-[11px] font-medium flex items-center justify-center gap-1 hover:bg-zinc-200 transition-colors cursor-pointer"
+                        >
+                          <Icon name="download" size={14} />
+                          <span>Edited OBJ</span>
+                        </button>
                       </div>
                     </div>
                   </aside>
