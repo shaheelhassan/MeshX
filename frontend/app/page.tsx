@@ -5,9 +5,11 @@ import { Icon } from "@/components/Icon";
 import {
   CameraPreset,
   DEFAULT_MESH_EDITS,
+  LightingPreset,
   MeshEditState,
   ModelViewer,
   ModelViewerHandle,
+  ShadingMode,
 } from "@/components/ModelViewer";
 import { Select } from "@/components/Select";
 import {
@@ -92,6 +94,7 @@ export default function Home() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [meshEdits, setMeshEdits] = useState<MeshEditState>(DEFAULT_MESH_EDITS);
   const [editPanelOpen, setEditPanelOpen] = useState(true);
+  const [editTab, setEditTab] = useState<"material" | "scene" | "view">("material");
   const [transparentSnapshot, setTransparentSnapshot] = useState(false);
 
   const viewerRef = useRef<ModelViewerHandle>(null);
@@ -901,7 +904,7 @@ export default function Home() {
               )}
             </div>
 
-            {/* 3D Viewport with floating left-side vertical Edit Sidebar */}
+            {/* 3D Viewport with floating left-side vertical Edit Sidebar (kept inside fullscreen) */}
             <div className="relative min-h-[420px] lg:min-h-0 h-full">
               <ModelViewer
                 ref={viewerRef}
@@ -910,12 +913,12 @@ export default function Home() {
                 objUrl={activeModel ? assetUrl(activeModel.obj_url) : null}
                 modelName={activeModel?.name ?? null}
                 edits={meshEdits}
-              />
-
+              >
               {/* Floating Edit Sidebar inside left side of 3D preview */}
               {activeModel && !isGenerating && (
                 editPanelOpen ? (
-                  <aside className="no-scrollbar absolute top-3 left-3 bottom-3 z-20 w-[208px] bg-white/92 backdrop-blur-md rounded-xl p-2.5 flex flex-col justify-between gap-1.5 overflow-y-auto shadow-[0_8px_28px_rgba(0,0,0,0.08)]">
+                  <aside className="no-scrollbar absolute top-3 left-3 bottom-3 z-20 w-[212px] bg-white/92 backdrop-blur-md rounded-xl p-2.5 flex flex-col gap-2.5 overflow-y-auto shadow-[0_8px_28px_rgba(0,0,0,0.08)]">
+                    {/* Header */}
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                         Edit
@@ -939,366 +942,530 @@ export default function Home() {
                       </div>
                     </div>
 
-                    {/* Color & Material */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-1 bg-zinc-100 rounded-lg p-0.5">
+                    {/* 3 Clean Tabs */}
+                    <div className="grid grid-cols-3 gap-0.5 bg-zinc-100 rounded-lg p-0.5 shrink-0">
+                      {(
+                        [
+                          ["material", "Material"],
+                          ["scene", "Scene"],
+                          ["view", "View"],
+                        ] as ["material" | "scene" | "view", string][]
+                      ).map(([id, label]) => (
                         <button
+                          key={id}
                           type="button"
-                          onClick={() => setMeshEdits((s) => ({ ...s, useSolidColor: false }))}
-                          className={`flex-1 h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                            !meshEdits.useSolidColor
+                          onClick={() => setEditTab(id)}
+                          className={`h-7 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
+                            editTab === id
                               ? "bg-black text-white"
                               : "text-zinc-600 hover:text-black"
                           }`}
                         >
-                          Original
+                          {label}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setMeshEdits((s) => ({ ...s, useSolidColor: true }))}
-                          className={`flex-1 h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                            meshEdits.useSolidColor
-                              ? "bg-black text-white"
-                              : "text-zinc-600 hover:text-black"
-                          }`}
-                        >
-                          Color
-                        </button>
-                      </div>
+                      ))}
+                    </div>
 
-                      {meshEdits.useSolidColor && (
-                        <div className="space-y-2">
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="color"
-                              value={meshEdits.color}
-                              onChange={(e) =>
-                                setMeshEdits((s) => ({ ...s, color: e.target.value }))
-                              }
-                              className="w-7 h-7 rounded-md cursor-pointer bg-transparent border-0 p-0"
+                    {/* MATERIAL TAB */}
+                    {editTab === "material" && (
+                      <div className="flex flex-col gap-2.5">
+                        <div className="flex items-center gap-1 bg-zinc-100 rounded-lg p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setMeshEdits((s) => ({ ...s, useSolidColor: false }))}
+                            className={`flex-1 h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                              !meshEdits.useSolidColor
+                                ? "bg-black text-white"
+                                : "text-zinc-600 hover:text-black"
+                            }`}
+                          >
+                            Original
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMeshEdits((s) => ({ ...s, useSolidColor: true }))}
+                            className={`flex-1 h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                              meshEdits.useSolidColor
+                                ? "bg-black text-white"
+                                : "text-zinc-600 hover:text-black"
+                            }`}
+                          >
+                            Color
+                          </button>
+                        </div>
+
+                        {meshEdits.useSolidColor && (
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="color"
+                                value={meshEdits.color}
+                                onChange={(e) =>
+                                  setMeshEdits((s) => ({ ...s, color: e.target.value }))
+                                }
+                                className="w-7 h-7 rounded-md cursor-pointer bg-transparent border-0 p-0"
+                              />
+                              <span className="text-[11px] font-medium uppercase text-zinc-700">
+                                {meshEdits.color}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {[
+                                "#ffffff",
+                                "#d4d4d8",
+                                "#71717a",
+                                "#18181b",
+                                "#ef4444",
+                                "#f97316",
+                                "#eab308",
+                                "#22c55e",
+                                "#3b82f6",
+                              ].map((hex) => (
+                                <button
+                                  key={hex}
+                                  type="button"
+                                  onClick={() => setMeshEdits((s) => ({ ...s, color: hex }))}
+                                  style={{ backgroundColor: hex }}
+                                  className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
+                                    meshEdits.color.toLowerCase() === hex
+                                      ? "scale-110 ring-2 ring-black ring-offset-1"
+                                      : "ring-1 ring-black/15"
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                            Shading
+                          </div>
+                          <div className="grid grid-cols-2 gap-1">
+                            {(
+                              [
+                                ["standard", "Standard"],
+                                ["clay", "Clay"],
+                                ["normals", "Normals"],
+                                ["matcap", "Matcap"],
+                              ] as [ShadingMode, string][]
+                            ).map(([mode, label]) => (
+                              <button
+                                key={mode}
+                                type="button"
+                                onClick={() => setMeshEdits((s) => ({ ...s, shadingMode: mode }))}
+                                className={`h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                                  meshEdits.shadingMode === mode
+                                    ? "bg-black text-white"
+                                    : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200"
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-zinc-700">Roughness</span>
+                            <span className="font-medium">{meshEdits.roughness.toFixed(2)}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.02}
+                            value={meshEdits.roughness}
+                            onChange={(e) =>
+                              setMeshEdits((s) => ({ ...s, roughness: Number(e.target.value) }))
+                            }
+                            className="w-full"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-zinc-700">Metalness</span>
+                            <span className="font-medium">{meshEdits.metalness.toFixed(2)}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.02}
+                            value={meshEdits.metalness}
+                            onChange={(e) =>
+                              setMeshEdits((s) => ({ ...s, metalness: Number(e.target.value) }))
+                            }
+                            className="w-full"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-zinc-700">Opacity</span>
+                            <span className="font-medium">{meshEdits.opacity.toFixed(2)}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.2}
+                            max={1}
+                            step={0.02}
+                            value={meshEdits.opacity}
+                            onChange={(e) =>
+                              setMeshEdits((s) => ({ ...s, opacity: Number(e.target.value) }))
+                            }
+                            className="w-full"
+                          />
+                        </div>
+
+                        <div className="h-px bg-zinc-200/70" />
+
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-medium text-zinc-700">Flat shading</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMeshEdits((s) => ({ ...s, flatShading: !s.flatShading }))
+                            }
+                            className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
+                              meshEdits.flatShading ? "bg-black" : "bg-zinc-200"
+                            }`}
+                          >
+                            <span
+                              className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                                meshEdits.flatShading ? "translate-x-4" : "translate-x-0"
+                              }`}
                             />
-                            <span className="text-[11px] font-medium uppercase text-zinc-700">
-                              {meshEdits.color}
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-medium text-zinc-700">Double sided</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMeshEdits((s) => ({ ...s, doubleSided: !s.doubleSided }))
+                            }
+                            className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
+                              meshEdits.doubleSided ? "bg-black" : "bg-zinc-200"
+                            }`}
+                          >
+                            <span
+                              className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                                meshEdits.doubleSided ? "translate-x-4" : "translate-x-0"
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SCENE TAB */}
+                    {editTab === "scene" && (
+                      <div className="flex flex-col gap-3">
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                            Lighting
+                          </div>
+                          <div className="grid grid-cols-2 gap-1">
+                            {(
+                              [
+                                ["studio", "Studio"],
+                                ["soft", "Soft"],
+                                ["dramatic", "Dramatic"],
+                                ["sunset", "Sunset"],
+                                ["flat", "Flat"],
+                              ] as [LightingPreset, string][]
+                            ).map(([preset, label]) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() =>
+                                  setMeshEdits((s) => ({ ...s, lightingPreset: preset }))
+                                }
+                                className={`h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                                  meshEdits.lightingPreset === preset
+                                    ? "bg-black text-white"
+                                    : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200"
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-zinc-700">Intensity</span>
+                            <span className="font-medium">
+                              {meshEdits.lightIntensity.toFixed(2)}x
                             </span>
                           </div>
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            {[
-                              "#ffffff",
-                              "#d4d4d8",
-                              "#71717a",
-                              "#18181b",
-                              "#ef4444",
-                              "#f97316",
-                              "#eab308",
-                              "#22c55e",
-                              "#3b82f6",
-                            ].map((hex) => (
+                          <input
+                            type="range"
+                            min={0.2}
+                            max={2.5}
+                            step={0.05}
+                            value={meshEdits.lightIntensity}
+                            onChange={(e) =>
+                              setMeshEdits((s) => ({
+                                ...s,
+                                lightIntensity: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-zinc-700">Light angle</span>
+                            <span className="font-medium">{meshEdits.lightAngle}°</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={360}
+                            step={5}
+                            value={meshEdits.lightAngle}
+                            onChange={(e) =>
+                              setMeshEdits((s) => ({
+                                ...s,
+                                lightAngle: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full"
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-medium text-zinc-700">Ground shadow</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMeshEdits((s) => ({ ...s, groundShadow: !s.groundShadow }))
+                            }
+                            className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
+                              meshEdits.groundShadow ? "bg-black" : "bg-zinc-200"
+                            }`}
+                          >
+                            <span
+                              className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                                meshEdits.groundShadow ? "translate-x-4" : "translate-x-0"
+                              }`}
+                            />
+                          </button>
+                        </div>
+
+                        <div className="h-px bg-zinc-200/70" />
+
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 block">
+                            Backdrop
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {["#fafafa", "#ffffff", "#e4e4e7", "#18181b", "#000000"].map((bg) => (
                               <button
-                                key={hex}
+                                key={bg}
                                 type="button"
-                                onClick={() => setMeshEdits((s) => ({ ...s, color: hex }))}
-                                style={{ backgroundColor: hex }}
-                                className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
-                                  meshEdits.color.toLowerCase() === hex
-                                    ? "scale-110 ring-2 ring-black ring-offset-1"
+                                onClick={() => setMeshEdits((s) => ({ ...s, bgColor: bg }))}
+                                style={{ backgroundColor: bg }}
+                                className={`w-5 h-5 rounded-full cursor-pointer shrink-0 ${
+                                  meshEdits.bgColor === bg
+                                    ? "ring-2 ring-black ring-offset-1"
                                     : "ring-1 ring-black/15"
                                 }`}
                               />
                             ))}
                           </div>
                         </div>
-                      )}
+                      </div>
+                    )}
 
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-medium text-zinc-700">Roughness</span>
-                          <span className="font-medium">{meshEdits.roughness.toFixed(2)}</span>
+                    {/* VIEW TAB */}
+                    {editTab === "view" && (
+                      <div className="flex flex-col gap-2.5">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-zinc-700">Scale</span>
+                            <span className="font-medium">{meshEdits.scale.toFixed(2)}x</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.4}
+                            max={2}
+                            step={0.05}
+                            value={meshEdits.scale}
+                            onChange={(e) =>
+                              setMeshEdits((s) => ({ ...s, scale: Number(e.target.value) }))
+                            }
+                            className="w-full"
+                          />
                         </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={1}
-                          step={0.02}
-                          value={meshEdits.roughness}
-                          onChange={(e) =>
-                            setMeshEdits((s) => ({ ...s, roughness: Number(e.target.value) }))
-                          }
-                          className="w-full"
-                        />
-                      </div>
 
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-medium text-zinc-700">Metalness</span>
-                          <span className="font-medium">{meshEdits.metalness.toFixed(2)}</span>
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-zinc-700">Rotate X</span>
+                            <span className="font-medium">{meshEdits.rotX}°</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-180}
+                            max={180}
+                            step={5}
+                            value={meshEdits.rotX}
+                            onChange={(e) =>
+                              setMeshEdits((s) => ({ ...s, rotX: Number(e.target.value) }))
+                            }
+                            className="w-full"
+                          />
                         </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={1}
-                          step={0.02}
-                          value={meshEdits.metalness}
-                          onChange={(e) =>
-                            setMeshEdits((s) => ({ ...s, metalness: Number(e.target.value) }))
-                          }
-                          className="w-full"
-                        />
-                      </div>
 
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-medium text-zinc-700">Opacity</span>
-                          <span className="font-medium">{meshEdits.opacity.toFixed(2)}</span>
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-zinc-700">Rotate Y</span>
+                            <span className="font-medium">{meshEdits.rotY}°</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-180}
+                            max={180}
+                            step={5}
+                            value={meshEdits.rotY}
+                            onChange={(e) =>
+                              setMeshEdits((s) => ({ ...s, rotY: Number(e.target.value) }))
+                            }
+                            className="w-full"
+                          />
                         </div>
-                        <input
-                          type="range"
-                          min={0.2}
-                          max={1}
-                          step={0.02}
-                          value={meshEdits.opacity}
-                          onChange={(e) =>
-                            setMeshEdits((s) => ({ ...s, opacity: Number(e.target.value) }))
-                          }
-                          className="w-full"
-                        />
-                      </div>
-                    </div>
 
-                    <div className="h-px bg-zinc-200/70" />
-
-                    {/* Transform */}
-                    <div className="space-y-1.5">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                        Transform
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-medium text-zinc-700">Scale</span>
-                          <span className="font-medium">{meshEdits.scale.toFixed(2)}x</span>
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-zinc-700">Rotate Z</span>
+                            <span className="font-medium">{meshEdits.rotZ}°</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-180}
+                            max={180}
+                            step={5}
+                            value={meshEdits.rotZ}
+                            onChange={(e) =>
+                              setMeshEdits((s) => ({ ...s, rotZ: Number(e.target.value) }))
+                            }
+                            className="w-full"
+                          />
                         </div>
-                        <input
-                          type="range"
-                          min={0.4}
-                          max={2}
-                          step={0.05}
-                          value={meshEdits.scale}
-                          onChange={(e) =>
-                            setMeshEdits((s) => ({ ...s, scale: Number(e.target.value) }))
-                          }
-                          className="w-full"
-                        />
-                      </div>
 
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-medium text-zinc-700">Rotate X</span>
-                          <span className="font-medium">{meshEdits.rotX}°</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={-180}
-                          max={180}
-                          step={5}
-                          value={meshEdits.rotX}
-                          onChange={(e) =>
-                            setMeshEdits((s) => ({ ...s, rotX: Number(e.target.value) }))
-                          }
-                          className="w-full"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-medium text-zinc-700">Rotate Y</span>
-                          <span className="font-medium">{meshEdits.rotY}°</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={-180}
-                          max={180}
-                          step={5}
-                          value={meshEdits.rotY}
-                          onChange={(e) =>
-                            setMeshEdits((s) => ({ ...s, rotY: Number(e.target.value) }))
-                          }
-                          className="w-full"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-medium text-zinc-700">Rotate Z</span>
-                          <span className="font-medium">{meshEdits.rotZ}°</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={-180}
-                          max={180}
-                          step={5}
-                          value={meshEdits.rotZ}
-                          onChange={(e) =>
-                            setMeshEdits((s) => ({ ...s, rotZ: Number(e.target.value) }))
-                          }
-                          className="w-full"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="h-px bg-zinc-200/70" />
-
-                    {/* Shading & Background */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-medium text-zinc-700">Flat shading</span>
                         <button
                           type="button"
-                          onClick={() =>
-                            setMeshEdits((s) => ({ ...s, flatShading: !s.flatShading }))
-                          }
-                          className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
-                            meshEdits.flatShading ? "bg-black" : "bg-zinc-200"
-                          }`}
+                          onClick={() => viewerRef.current?.snapToFloor()}
+                          className="w-full h-7 rounded-lg bg-zinc-100 text-black text-[11px] font-medium flex items-center justify-center gap-1 hover:bg-zinc-200 transition-colors cursor-pointer"
                         >
-                          <span
-                            className={`block w-4 h-4 rounded-full bg-white transition-transform ${
-                              meshEdits.flatShading ? "translate-x-4" : "translate-x-0"
-                            }`}
-                          />
+                          <Icon name="vertical_align_bottom" size={14} />
+                          <span>Snap to floor</span>
                         </button>
-                      </div>
 
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-medium text-zinc-700">Double sided</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setMeshEdits((s) => ({ ...s, doubleSided: !s.doubleSided }))
-                          }
-                          className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
-                            meshEdits.doubleSided ? "bg-black" : "bg-zinc-200"
-                          }`}
-                        >
-                          <span
-                            className={`block w-4 h-4 rounded-full bg-white transition-transform ${
-                              meshEdits.doubleSided ? "translate-x-4" : "translate-x-0"
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-medium text-zinc-700">Bounding box</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMeshEdits((s) => ({ ...s, showBBox: !s.showBBox }))
+                            }
+                            className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
+                              meshEdits.showBBox ? "bg-black" : "bg-zinc-200"
                             }`}
-                          />
-                        </button>
-                      </div>
-
-                      <div className="space-y-1.5 pt-0.5">
-                        <span className="text-[11px] font-medium text-zinc-700 block">
-                          Backdrop
-                        </span>
-                        <div className="flex items-center gap-2">
-                          {["#fafafa", "#ffffff", "#e4e4e7", "#18181b", "#000000"].map((bg) => (
-                            <button
-                              key={bg}
-                              type="button"
-                              onClick={() => setMeshEdits((s) => ({ ...s, bgColor: bg }))}
-                              style={{ backgroundColor: bg }}
-                              className={`w-5 h-5 rounded-full cursor-pointer shrink-0 ${
-                                meshEdits.bgColor === bg
-                                  ? "ring-2 ring-black ring-offset-1"
-                                  : "ring-1 ring-black/15"
+                          >
+                            <span
+                              className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                                meshEdits.showBBox ? "translate-x-4" : "translate-x-0"
                               }`}
                             />
+                          </button>
+                        </div>
+
+                        <div className="h-px bg-zinc-200/70" />
+
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              ["front", "Front"],
+                              ["back", "Back"],
+                              ["left", "Left"],
+                              ["right", "Right"],
+                              ["top", "Top"],
+                              ["iso", "3/4"],
+                            ] as [CameraPreset, string][]
+                          ).map(([preset, label]) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => viewerRef.current?.setCameraPreset(preset)}
+                              className="h-7 rounded-md bg-zinc-100 text-[10px] font-medium text-zinc-700 hover:bg-black hover:text-white transition-colors cursor-pointer"
+                            >
+                              {label}
+                            </button>
                           ))}
                         </div>
-                      </div>
-                    </div>
 
-                    <div className="h-px bg-zinc-200/70" />
-
-                    {/* Camera Presets & FOV */}
-                    <div className="space-y-1.5">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                        Camera
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-1">
-                        {(
-                          [
-                            ["front", "Front"],
-                            ["back", "Back"],
-                            ["left", "Left"],
-                            ["right", "Right"],
-                            ["top", "Top"],
-                            ["iso", "3/4"],
-                          ] as [CameraPreset, string][]
-                        ).map(([preset, label]) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => viewerRef.current?.setCameraPreset(preset)}
-                            className="h-7 rounded-md bg-zinc-100 text-[11px] font-medium text-zinc-700 hover:bg-black hover:text-white transition-colors cursor-pointer"
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-medium text-zinc-700">FOV</span>
-                          <span className="font-medium">{meshEdits.fov}°</span>
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-zinc-700">FOV</span>
+                            <span className="font-medium">{meshEdits.fov}°</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={20}
+                            max={75}
+                            step={1}
+                            value={meshEdits.fov}
+                            onChange={(e) =>
+                              setMeshEdits((s) => ({ ...s, fov: Number(e.target.value) }))
+                            }
+                            className="w-full"
+                          />
                         </div>
-                        <input
-                          type="range"
-                          min={20}
-                          max={75}
-                          step={1}
-                          value={meshEdits.fov}
-                          onChange={(e) =>
-                            setMeshEdits((s) => ({ ...s, fov: Number(e.target.value) }))
-                          }
-                          className="w-full"
-                        />
-                      </div>
-                    </div>
 
-                    <div className="h-px bg-zinc-200/70" />
+                        <div className="h-px bg-zinc-200/70" />
 
-                    {/* Snapshot */}
-                    <div className="space-y-1.5">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                        Snapshot
-                      </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-medium text-zinc-700">
+                            Transparent PNG
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setTransparentSnapshot((v) => !v)}
+                            className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
+                              transparentSnapshot ? "bg-black" : "bg-zinc-200"
+                            }`}
+                          >
+                            <span
+                              className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                                transparentSnapshot ? "translate-x-4" : "translate-x-0"
+                              }`}
+                            />
+                          </button>
+                        </div>
 
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-medium text-zinc-700">
-                          Transparent PNG
-                        </span>
                         <button
                           type="button"
-                          onClick={() => setTransparentSnapshot((v) => !v)}
-                          className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
-                            transparentSnapshot ? "bg-black" : "bg-zinc-200"
-                          }`}
+                          onClick={() =>
+                            viewerRef.current?.captureSnapshot(
+                              activeModel?.name,
+                              transparentSnapshot
+                            )
+                          }
+                          className="w-full h-8 rounded-lg bg-black text-white text-[11px] font-medium flex items-center justify-center gap-1.5 hover:bg-zinc-800 transition-colors cursor-pointer"
                         >
-                          <span
-                            className={`block w-4 h-4 rounded-full bg-white transition-transform ${
-                              transparentSnapshot ? "translate-x-4" : "translate-x-0"
-                            }`}
-                          />
+                          <Icon name="photo_camera" size={15} />
+                          <span>Save PNG</span>
                         </button>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          viewerRef.current?.captureSnapshot(
-                            activeModel?.name,
-                            transparentSnapshot
-                          )
-                        }
-                        className="w-full h-8 rounded-lg bg-black text-white text-[11px] font-medium flex items-center justify-center gap-1.5 hover:bg-zinc-800 transition-colors cursor-pointer"
-                      >
-                        <Icon name="photo_camera" size={15} />
-                        <span>Save PNG</span>
-                      </button>
-                    </div>
+                    )}
                   </aside>
                 ) : (
                   <button
@@ -1312,6 +1479,7 @@ export default function Home() {
                   </button>
                 )
               )}
+              </ModelViewer>
             </div>
           </div>
         )}

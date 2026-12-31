@@ -16,6 +16,8 @@ import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { Icon } from "./Icon";
 
 export type CameraPreset = "front" | "back" | "left" | "right" | "top" | "iso";
+export type LightingPreset = "studio" | "soft" | "dramatic" | "sunset" | "flat";
+export type ShadingMode = "standard" | "clay" | "normals" | "matcap";
 
 export interface MeshEditState {
   useSolidColor: boolean;
@@ -31,6 +33,13 @@ export interface MeshEditState {
   flatShading: boolean;
   doubleSided: boolean;
   bgColor: string;
+  // Step 2: Lighting, shading, shadows & inspection
+  lightingPreset: LightingPreset;
+  lightIntensity: number;
+  lightAngle: number;
+  groundShadow: boolean;
+  shadingMode: ShadingMode;
+  showBBox: boolean;
 }
 
 export const DEFAULT_MESH_EDITS: MeshEditState = {
@@ -47,6 +56,12 @@ export const DEFAULT_MESH_EDITS: MeshEditState = {
   flatShading: false,
   doubleSided: true,
   bgColor: "#fafafa",
+  lightingPreset: "studio",
+  lightIntensity: 1,
+  lightAngle: 45,
+  groundShadow: true,
+  shadingMode: "standard",
+  showBBox: false,
 };
 
 export interface ModelViewerHandle {
@@ -54,6 +69,7 @@ export interface ModelViewerHandle {
   exportOBJ: (filename?: string) => void;
   captureSnapshot: (filename?: string, transparent?: boolean) => void;
   setCameraPreset: (preset: CameraPreset) => void;
+  snapToFloor: () => void;
   toggleFullscreen: () => void;
 }
 
@@ -63,6 +79,128 @@ interface ModelViewerProps {
   objUrl?: string | null;
   modelName?: string | null;
   edits?: MeshEditState;
+  children?: React.ReactNode;
+}
+
+interface LightingConfig {
+  hemiSky: number;
+  hemiGround: number;
+  hemiInt: number;
+  keyColor: number;
+  keyInt: number;
+  keyHeight: number;
+  fillColor: number;
+  fillInt: number;
+  rimColor: number;
+  rimInt: number;
+}
+
+const LIGHTING_PRESETS: Record<LightingPreset, LightingConfig> = {
+  studio: {
+    hemiSky: 0xffffff,
+    hemiGround: 0xd4d4d8,
+    hemiInt: 1.5,
+    keyColor: 0xffffff,
+    keyInt: 1.8,
+    keyHeight: 6,
+    fillColor: 0xffffff,
+    fillInt: 0.9,
+    rimColor: 0xffffff,
+    rimInt: 0.7,
+  },
+  soft: {
+    hemiSky: 0xfafafa,
+    hemiGround: 0xe4e4e7,
+    hemiInt: 2.0,
+    keyColor: 0xffffff,
+    keyInt: 1.0,
+    keyHeight: 7,
+    fillColor: 0xf4f4f5,
+    fillInt: 1.0,
+    rimColor: 0xffffff,
+    rimInt: 0.4,
+  },
+  dramatic: {
+    hemiSky: 0x3f3f46,
+    hemiGround: 0x18181b,
+    hemiInt: 0.5,
+    keyColor: 0xffffff,
+    keyInt: 2.8,
+    keyHeight: 5,
+    fillColor: 0xa1a1aa,
+    fillInt: 0.3,
+    rimColor: 0xe4e4e7,
+    rimInt: 1.3,
+  },
+  sunset: {
+    hemiSky: 0xffedd5,
+    hemiGround: 0x44403c,
+    hemiInt: 1.0,
+    keyColor: 0xfdba74,
+    keyInt: 2.4,
+    keyHeight: 2.8,
+    fillColor: 0x93c5fd,
+    fillInt: 0.65,
+    rimColor: 0xfb923c,
+    rimInt: 1.0,
+  },
+  flat: {
+    hemiSky: 0xffffff,
+    hemiGround: 0xffffff,
+    hemiInt: 2.6,
+    keyColor: 0xffffff,
+    keyInt: 0.35,
+    keyHeight: 6,
+    fillColor: 0xffffff,
+    fillInt: 0.2,
+    rimColor: 0xffffff,
+    rimInt: 0.1,
+  },
+};
+
+/** Generate a smooth procedural studio matcap texture (offline, no downloads). */
+function createProceduralMatcap(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = "#52525b";
+  ctx.fillRect(0, 0, size, size);
+
+  const base = ctx.createRadialGradient(
+    size * 0.42,
+    size * 0.36,
+    size * 0.04,
+    size * 0.5,
+    size * 0.5,
+    size * 0.52
+  );
+  base.addColorStop(0, "#ffffff");
+  base.addColorStop(0.28, "#d4d4d8");
+  base.addColorStop(0.68, "#71717a");
+  base.addColorStop(1, "#27272a");
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle rim highlight
+  const rim = ctx.createRadialGradient(
+    size * 0.72,
+    size * 0.74,
+    size * 0.02,
+    size * 0.65,
+    size * 0.7,
+    size * 0.36
+  );
+  rim.addColorStop(0, "rgba(255,255,255,0.45)");
+  rim.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = rim;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 function triggerDownload(blob: Blob, filename: string) {
@@ -84,6 +222,7 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
       objUrl,
       modelName,
       edits = DEFAULT_MESH_EDITS,
+      children,
     },
     ref
   ) {
@@ -96,10 +235,22 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
     const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
     const modelRef = useRef<THREE.Group | null>(null);
     const gridRef = useRef<THREE.GridHelper | null>(null);
+    const shadowPlaneRef = useRef<THREE.Mesh | null>(null);
+    const bboxHelperRef = useRef<THREE.Box3Helper | null>(null);
+    const matcapRef = useRef<THREE.CanvasTexture | null>(null);
+    const lightsRef = useRef<{
+      hemi: THREE.HemisphereLight;
+      key: THREE.DirectionalLight;
+      fill: THREE.DirectionalLight;
+      rim: THREE.DirectionalLight;
+    } | null>(null);
     const baseScaleRef = useRef<number>(1);
     const baseCenterRef = useRef<THREE.Vector3>(new THREE.Vector3());
+    const floorOffsetRef = useRef<number>(0);
     const editsRef = useRef<MeshEditState>(edits);
     editsRef.current = edits;
+
+    const [bboxDims, setBboxDims] = useState<{ w: string; h: string; d: string } | null>(null);
 
     const gizmoDragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
       active: false,
@@ -223,6 +374,22 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
         controls.update();
       },
 
+      snapToFloor: () => {
+        const root = modelRef.current;
+        const grid = gridRef.current;
+        const shadowPlane = shadowPlaneRef.current;
+        if (!root) return;
+        const box = new THREE.Box3().setFromObject(root);
+        const gridY = grid ? grid.position.y : -1.0;
+        const delta = gridY - box.min.y;
+        floorOffsetRef.current += delta;
+        root.position.y += delta;
+        if (bboxHelperRef.current) {
+          bboxHelperRef.current.box.setFromObject(root);
+        }
+        if (shadowPlane) shadowPlane.position.y = gridY + 0.002;
+      },
+
       toggleFullscreen: () => {
         const el = wrapperRef.current;
         if (!el) return;
@@ -265,16 +432,30 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.1;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       container.innerHTML = "";
       container.appendChild(renderer.domElement);
       rendererRef.current = renderer;
 
-      // Neutral studio lighting
+      matcapRef.current = createProceduralMatcap();
+
+      // Studio lighting rig (dynamically updated by presets & sliders)
       const hemi = new THREE.HemisphereLight(0xffffff, 0xd4d4d8, 1.5);
       scene.add(hemi);
 
       const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
       keyLight.position.set(4, 6, 4);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.camera.near = 0.5;
+      keyLight.shadow.camera.far = 20;
+      const sd = 2.8;
+      keyLight.shadow.camera.left = -sd;
+      keyLight.shadow.camera.right = sd;
+      keyLight.shadow.camera.top = sd;
+      keyLight.shadow.camera.bottom = -sd;
+      keyLight.shadow.bias = -0.0008;
       scene.add(keyLight);
 
       const fillLight = new THREE.DirectionalLight(0xffffff, 0.9);
@@ -285,10 +466,27 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
       rimLight.position.set(0, -3, -4);
       scene.add(rimLight);
 
+      lightsRef.current = { hemi, key: keyLight, fill: fillLight, rim: rimLight };
+
       const grid = new THREE.GridHelper(6, 12, 0x71717a, 0xc4c4cc);
       grid.position.y = -1.0;
       scene.add(grid);
       gridRef.current = grid;
+
+      // Soft ground shadow catcher
+      const shadowGeo = new THREE.PlaneGeometry(8, 8);
+      const shadowMat = new THREE.ShadowMaterial({ opacity: 0.16 });
+      const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
+      shadowPlane.rotation.x = -Math.PI / 2;
+      shadowPlane.position.y = -0.998;
+      shadowPlane.receiveShadow = true;
+      scene.add(shadowPlane);
+      shadowPlaneRef.current = shadowPlane;
+
+      const bboxHelper = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color(0x18181b));
+      bboxHelper.visible = false;
+      scene.add(bboxHelper);
+      bboxHelperRef.current = bboxHelper;
 
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
@@ -400,6 +598,7 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
         cancelAnimationFrame(animId);
         ro.disconnect();
         controls.dispose();
+        matcapRef.current?.dispose();
         renderer.dispose();
       };
     }, []);
@@ -446,6 +645,7 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
           baseCenterRef.current.copy(center);
 
           const curEdits = editsRef.current;
+          floorOffsetRef.current = 0;
           const finalScale = scale * curEdits.scale;
           root.scale.setScalar(finalScale);
           root.position.copy(center).multiplyScalar(-finalScale);
@@ -458,6 +658,8 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
           root.traverse((obj) => {
             if ((obj as THREE.Mesh).isMesh) {
               const mesh = obj as THREE.Mesh;
+              mesh.castShadow = true;
+              mesh.receiveShadow = true;
               if (!mesh.geometry.index) {
                 const welded = mergeVertices(mesh.geometry, 1e-4);
                 welded.computeVertexNormals();
@@ -504,9 +706,22 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
           scene.add(root);
           modelRef.current = root;
 
+          const scaledBox = new THREE.Box3().setFromObject(root);
+          const scaledSize = scaledBox.getSize(new THREE.Vector3());
+          setBboxDims({
+            w: scaledSize.x.toFixed(2),
+            h: scaledSize.y.toFixed(2),
+            d: scaledSize.z.toFixed(2),
+          });
           if (gridRef.current) {
-            const scaledBox = new THREE.Box3().setFromObject(root);
             gridRef.current.position.y = scaledBox.min.y;
+          }
+          if (shadowPlaneRef.current) {
+            shadowPlaneRef.current.position.y = scaledBox.min.y + 0.002;
+          }
+          if (bboxHelperRef.current) {
+            bboxHelperRef.current.box.copy(scaledBox);
+            bboxHelperRef.current.visible = curEdits.showBBox;
           }
 
           setLoading(false);
@@ -519,7 +734,7 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
       );
     }, [url]);
 
-    // Sync live mesh edits (material, color, transform, fov, background)
+    // Sync live mesh edits (material, shading mode, lighting, shadows, bbox, transform, fov, background)
     useEffect(() => {
       if (sceneRef.current) {
         sceneRef.current.background = new THREE.Color(edits.bgColor || "#fafafa");
@@ -528,45 +743,162 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
         cameraRef.current.fov = edits.fov;
         cameraRef.current.updateProjectionMatrix();
       }
+
+      // Apply lighting preset + intensity + angle
+      if (lightsRef.current) {
+        const cfg = LIGHTING_PRESETS[edits.lightingPreset] || LIGHTING_PRESETS.studio;
+        const mult = edits.lightIntensity;
+        const rad = THREE.MathUtils.degToRad(edits.lightAngle);
+        const r = 5.6;
+
+        lightsRef.current.hemi.color.setHex(cfg.hemiSky);
+        lightsRef.current.hemi.groundColor.setHex(cfg.hemiGround);
+        lightsRef.current.hemi.intensity = cfg.hemiInt * mult;
+
+        lightsRef.current.key.color.setHex(cfg.keyColor);
+        lightsRef.current.key.intensity = cfg.keyInt * mult;
+        lightsRef.current.key.position.set(
+          Math.cos(rad) * r,
+          cfg.keyHeight,
+          Math.sin(rad) * r
+        );
+        lightsRef.current.key.castShadow = edits.groundShadow;
+
+        lightsRef.current.fill.color.setHex(cfg.fillColor);
+        lightsRef.current.fill.intensity = cfg.fillInt * mult;
+        lightsRef.current.fill.position.set(
+          -Math.cos(rad) * r * 0.8,
+          2,
+          -Math.sin(rad) * r * 0.8
+        );
+
+        lightsRef.current.rim.color.setHex(cfg.rimColor);
+        lightsRef.current.rim.intensity = cfg.rimInt * mult;
+      }
+
+      if (shadowPlaneRef.current) {
+        shadowPlaneRef.current.visible = edits.groundShadow;
+      }
+
       const root = modelRef.current;
-      if (!root) return;
+      if (!root) {
+        if (bboxHelperRef.current) bboxHelperRef.current.visible = false;
+        return;
+      }
 
       const finalScale = baseScaleRef.current * edits.scale;
       root.scale.setScalar(finalScale);
-      root.position.copy(baseCenterRef.current).multiplyScalar(-finalScale);
+      root.position.set(
+        baseCenterRef.current.x * -finalScale,
+        baseCenterRef.current.y * -finalScale + floorOffsetRef.current,
+        baseCenterRef.current.z * -finalScale
+      );
       root.rotation.set(
         THREE.MathUtils.degToRad(edits.rotX),
         THREE.MathUtils.degToRad(edits.rotY),
         THREE.MathUtils.degToRad(edits.rotZ)
       );
 
+      // Update bounding box helper & dimensions
+      const updatedBox = new THREE.Box3().setFromObject(root);
+      const updatedSize = updatedBox.getSize(new THREE.Vector3());
+      setBboxDims({
+        w: updatedSize.x.toFixed(2),
+        h: updatedSize.y.toFixed(2),
+        d: updatedSize.z.toFixed(2),
+      });
+      if (bboxHelperRef.current) {
+        bboxHelperRef.current.box.copy(updatedBox);
+        bboxHelperRef.current.visible = edits.showBBox;
+      }
+
       root.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
-          const mat = mesh.material as THREE.MeshStandardMaterial;
-          if (!mat) return;
           const origMap = (mesh.userData.__origMap as THREE.Texture | null) ?? null;
           const hasVC = Boolean(mesh.userData.__hasVertexColors);
+          const side = edits.doubleSided ? THREE.DoubleSide : THREE.FrontSide;
+          const isTransparent = edits.opacity < 0.999;
 
-          mat.map = edits.useSolidColor ? null : origMap;
-          mat.vertexColors = !edits.useSolidColor && !origMap && hasVC;
+          if (edits.shadingMode === "normals") {
+            const old = mesh.material as THREE.Material;
+            if (!(old instanceof THREE.MeshNormalMaterial)) {
+              old?.dispose();
+              mesh.material = new THREE.MeshNormalMaterial({
+                flatShading: edits.flatShading,
+                side,
+                wireframe,
+                transparent: isTransparent,
+                opacity: edits.opacity,
+              });
+            } else {
+              old.flatShading = edits.flatShading;
+              old.side = side;
+              old.wireframe = wireframe;
+              old.transparent = isTransparent;
+              old.opacity = edits.opacity;
+              old.needsUpdate = true;
+            }
+            return;
+          }
+
+          if (edits.shadingMode === "matcap") {
+            const old = mesh.material as THREE.Material;
+            if (!(old instanceof THREE.MeshMatcapMaterial)) {
+              old?.dispose();
+              mesh.material = new THREE.MeshMatcapMaterial({
+                matcap: matcapRef.current,
+                color: edits.useSolidColor ? new THREE.Color(edits.color) : 0xe4e4e7,
+                flatShading: edits.flatShading,
+                side,
+                wireframe,
+                transparent: isTransparent,
+                opacity: edits.opacity,
+              });
+            } else {
+              old.color.set(edits.useSolidColor ? edits.color : "#e4e4e7");
+              old.flatShading = edits.flatShading;
+              old.side = side;
+              old.wireframe = wireframe;
+              old.transparent = isTransparent;
+              old.opacity = edits.opacity;
+              old.needsUpdate = true;
+            }
+            return;
+          }
+
+          // Standard or Clay mode
+          const isClay = edits.shadingMode === "clay";
+          let mat = mesh.material as THREE.MeshStandardMaterial;
+          if (!(mat instanceof THREE.MeshStandardMaterial)) {
+            (mesh.material as THREE.Material)?.dispose?.();
+            mat = new THREE.MeshStandardMaterial();
+            mesh.material = mat;
+          }
+          mat.map = isClay || edits.useSolidColor ? null : origMap;
+          mat.vertexColors = !isClay && !edits.useSolidColor && !origMap && hasVC;
           mat.color.set(
-            edits.useSolidColor
+            isClay
+              ? edits.useSolidColor
+                ? edits.color
+                : "#d4d4d8"
+              : edits.useSolidColor
               ? edits.color
               : origMap || hasVC
               ? "#ffffff"
               : "#27272a"
           );
-          mat.roughness = edits.roughness;
-          mat.metalness = edits.metalness;
-          mat.transparent = edits.opacity < 0.999;
+          mat.roughness = isClay ? 0.92 : edits.roughness;
+          mat.metalness = isClay ? 0.0 : edits.metalness;
+          mat.transparent = isTransparent;
           mat.opacity = edits.opacity;
           mat.flatShading = edits.flatShading;
-          mat.side = edits.doubleSided ? THREE.DoubleSide : THREE.FrontSide;
+          mat.side = side;
+          mat.wireframe = wireframe;
           mat.needsUpdate = true;
         }
       });
-    }, [edits]);
+    }, [edits, wireframe]);
 
     useEffect(() => {
       if (!modelRef.current) return;
@@ -705,6 +1037,8 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
       >
         <div ref={containerRef} className="w-full h-full" />
 
+        {children}
+
         {/* Blender-style interactive XYZ axis gizmo (top-right) */}
         <canvas
           ref={gizmoCanvasRef}
@@ -736,6 +1070,13 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
         {error && (
           <div className="absolute inset-0 flex items-center justify-center bg-white/90">
             <span className="text-sm text-black font-medium">{error}</span>
+          </div>
+        )}
+
+        {/* Bounding box dimensions badge (top-center when enabled) */}
+        {edits.showBBox && bboxDims && url && (
+          <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-md bg-black/80 text-white text-[10px] font-medium tracking-wide">
+            {bboxDims.w} × {bboxDims.h} × {bboxDims.d}
           </div>
         )}
 
