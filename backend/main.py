@@ -469,6 +469,7 @@ class DraftUpdateRequest(BaseModel):
     description: Optional[str] = None
     pinned: Optional[bool] = None
     archived: Optional[bool] = None
+    edits: Optional[Dict[str, Any]] = None
 
 
 class ModelUpdateRequest(BaseModel):
@@ -498,6 +499,7 @@ def list_drafts():
             "description": d.get("description", ""),
             "pinned": bool(d.get("pinned", False)),
             "archived": bool(d.get("archived", False)),
+            "edits": d.get("edits", None),
             "model_count": len(d_models),
             "models": d_models,
             "thumbnail_url": d_models[0]["processed_url"] if d_models else None,
@@ -544,6 +546,8 @@ def update_draft(draft_id: str, req: DraftUpdateRequest):
         target["pinned"] = bool(req.pinned)
     if req.archived is not None:
         target["archived"] = bool(req.archived)
+    if req.edits is not None:
+        target["edits"] = req.edits
     target["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
     save_drafts(drafts)
     return {"draft": target}

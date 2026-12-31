@@ -73,6 +73,7 @@ export interface Draft {
   description?: string;
   pinned?: boolean;
   archived?: boolean;
+  edits?: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
   model_count: number;
@@ -189,6 +190,7 @@ export async function updateDraft(
     description?: string;
     pinned?: boolean;
     archived?: boolean;
+    edits?: Record<string, unknown>;
   }
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/api/drafts/${id}`, {

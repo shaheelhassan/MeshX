@@ -68,6 +68,7 @@ export interface ModelViewerHandle {
   exportGLB: (filename?: string) => Promise<void>;
   exportOBJ: (filename?: string) => void;
   captureSnapshot: (filename?: string, transparent?: boolean) => void;
+  recordTurntable: (filename?: string, durationMs?: number) => Promise<void>;
   setCameraPreset: (preset: CameraPreset) => void;
   snapToFloor: () => void;
   toggleFullscreen: () => void;
@@ -346,6 +347,73 @@ export const ModelViewer = forwardRef<ModelViewerHandle, ModelViewerProps>(
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+      },
+
+      recordTurntable: async (filename?: string, durationMs = 4000) => {
+        const renderer = rendererRef.current;
+        const scene = sceneRef.current;
+        const camera = cameraRef.current;
+        const controls = controlsRef.current;
+        if (!renderer || !scene || !camera || !controls) return;
+        if (typeof MediaRecorder === "undefined") {
+          throw new Error("MediaRecorder is not supported in this browser.");
+        }
+
+        const stream = renderer.domElement.captureStream(30);
+        const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+          ? "video/webm;codecs=vp9"
+          : "video/webm";
+        const recorder = new MediaRecorder(stream, { mimeType: mime });
+        const chunks: Blob[] = [];
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+
+        const done = new Promise<void>((resolve) => {
+          recorder.onstop = () => {
+            const blob = new Blob(chunks, { type: "video/webm" });
+            triggerDownload(blob, `${filename || modelName || "model"}-turntable.webm`);
+            resolve();
+          };
+        });
+
+        const prevPos = camera.position.clone();
+        const prevTarget = controls.target.clone();
+        const prevAuto = controls.autoRotate;
+        const offset = prevPos.clone().sub(prevTarget);
+        const baseSpherical = new THREE.Spherical().setFromVector3(offset);
+
+        controls.autoRotate = false;
+        recorder.start();
+
+        const start = performance.now();
+        await new Promise<void>((resolve) => {
+          const stepFrame = (now: number) => {
+            const t = Math.min(1, (now - start) / durationMs);
+            const sph = baseSpherical.clone();
+            sph.theta += t * Math.PI * 2;
+            const nextOffset = new THREE.Vector3().setFromSpherical(sph);
+            camera.position.copy(prevTarget).add(nextOffset);
+            camera.lookAt(prevTarget);
+            renderer.render(scene, camera);
+            if (t < 1) {
+              requestAnimationFrame(stepFrame);
+            } else {
+              resolve();
+            }
+          };
+          requestAnimationFrame(stepFrame);
+        });
+
+        recorder.stop();
+        await done;
+
+        // Restore camera cleanly
+        camera.position.copy(prevPos);
+        controls.target.copy(prevTarget);
+        controls.autoRotate = prevAuto;
+        controls.update();
       },
 
       setCameraPreset: (preset: CameraPreset) => {

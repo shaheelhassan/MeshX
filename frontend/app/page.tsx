@@ -92,12 +92,94 @@ export default function Home() {
   const [job, setJob] = useState<JobStatus | null>(null);
   const [busyModelAction, setBusyModelAction] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [meshEdits, setMeshEdits] = useState<MeshEditState>(DEFAULT_MESH_EDITS);
+  const [meshEdits, setMeshEditsState] = useState<MeshEditState>(DEFAULT_MESH_EDITS);
   const [editPanelOpen, setEditPanelOpen] = useState(true);
   const [editTab, setEditTab] = useState<"material" | "scene" | "view">("material");
   const [transparentSnapshot, setTransparentSnapshot] = useState(false);
+  const [recordingTurntable, setRecordingTurntable] = useState(false);
+  const [showCompare, setShowCompare] = useState(false);
+  const [editPast, setEditPast] = useState<MeshEditState[]>([]);
+  const [editFuture, setEditFuture] = useState<MeshEditState[]>([]);
 
   const viewerRef = useRef<ModelViewerHandle>(null);
+  const suppressSaveRef = useRef(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Wrapper that records undo history on every edit change
+  const setMeshEdits = useCallback(
+    (updater: MeshEditState | ((prev: MeshEditState) => MeshEditState)) => {
+      setMeshEditsState((prev) => {
+        const next = typeof updater === "function" ? updater(prev) : updater;
+        if (JSON.stringify(prev) !== JSON.stringify(next)) {
+          setEditPast((p) => [...p.slice(-24), prev]);
+          setEditFuture([]);
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleUndoEdit = useCallback(() => {
+    setEditPast((past) => {
+      if (past.length === 0) return past;
+      const previous = past[past.length - 1];
+      setMeshEditsState((curr) => {
+        setEditFuture((f) => [curr, ...f.slice(0, 24)]);
+        return previous;
+      });
+      return past.slice(0, -1);
+    });
+  }, []);
+
+  const handleRedoEdit = useCallback(() => {
+    setEditFuture((future) => {
+      if (future.length === 0) return future;
+      const next = future[0];
+      setMeshEditsState((curr) => {
+        setEditPast((p) => [...p.slice(-24), curr]);
+        return next;
+      });
+      return future.slice(1);
+    });
+  }, []);
+
+  // Keyboard shortcuts: Ctrl+Z (Undo) / Ctrl+Y or Ctrl+Shift+Z (Redo)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) {
+        e.preventDefault();
+        handleUndoEdit();
+      } else if (k === "y" || (k === "z" && e.shiftKey)) {
+        e.preventDefault();
+        handleRedoEdit();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleUndoEdit, handleRedoEdit]);
+
+  // Auto-save per-draft edits to backend (debounced 600ms)
+  useEffect(() => {
+    if (!activeDraftId || !backendOnline) return;
+    if (suppressSaveRef.current) {
+      suppressSaveRef.current = false;
+      return;
+    }
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      updateDraft(activeDraftId, {
+        edits: meshEdits as unknown as Record<string, unknown>,
+      }).catch(() => {});
+    }, 600);
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, [meshEdits, activeDraftId, backendOnline]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -306,6 +388,14 @@ export default function Home() {
     setActiveDraftId(draftId);
     const found = drafts.find((d) => d.id === draftId);
     setActiveModel(found?.models[0] || null);
+    suppressSaveRef.current = true;
+    const savedEdits = found?.edits
+      ? { ...DEFAULT_MESH_EDITS, ...(found.edits as Partial<MeshEditState>) }
+      : DEFAULT_MESH_EDITS;
+    setMeshEditsState(savedEdits);
+    setEditPast([]);
+    setEditFuture([]);
+    setShowCompare(false);
     clearUploadState();
   };
 
@@ -914,19 +1004,63 @@ export default function Home() {
                 modelName={activeModel?.name ?? null}
                 edits={meshEdits}
               >
+              {/* Floating Compare Before/After Reference Card (inside fullscreen too) */}
+              {showCompare && activeModel?.input_url && !isGenerating && (
+                <div className="absolute bottom-16 right-3 z-20 w-40 bg-white/92 backdrop-blur-md rounded-xl p-2 shadow-[0_8px_28px_rgba(0,0,0,0.12)] space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                      Reference
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowCompare(false)}
+                      className="w-5 h-5 rounded-md flex items-center justify-center text-zinc-500 hover:bg-zinc-100 hover:text-black cursor-pointer"
+                    >
+                      <Icon name="close" size={12} />
+                    </button>
+                  </div>
+                  <div className="aspect-square rounded-lg bg-[#f4f4f5] overflow-hidden flex items-center justify-center p-1">
+                    <img
+                      src={assetUrl(activeModel.input_url)}
+                      alt="Reference"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                </div>
+              )}
+
               {/* Floating Edit Sidebar inside left side of 3D preview */}
               {activeModel && !isGenerating && (
                 editPanelOpen ? (
                   <aside className="no-scrollbar absolute top-3 left-3 bottom-3 z-20 w-[212px] bg-white/92 backdrop-blur-md rounded-xl p-2.5 flex flex-col gap-2.5 overflow-y-auto shadow-[0_8px_28px_rgba(0,0,0,0.08)]">
-                    {/* Header */}
+                    {/* Header with Undo / Redo / Reset / Close */}
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                         Edit
                       </span>
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          disabled={editPast.length === 0}
+                          onClick={handleUndoEdit}
+                          title="Undo (Ctrl+Z)"
+                          className="w-6 h-6 rounded-md flex items-center justify-center text-zinc-600 hover:text-black hover:bg-zinc-100 disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <Icon name="undo" size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={editFuture.length === 0}
+                          onClick={handleRedoEdit}
+                          title="Redo (Ctrl+Y)"
+                          className="w-6 h-6 rounded-md flex items-center justify-center text-zinc-600 hover:text-black hover:bg-zinc-100 disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <Icon name="redo" size={14} />
+                        </button>
                         <button
                           type="button"
                           onClick={() => setMeshEdits(DEFAULT_MESH_EDITS)}
+                          title="Reset"
                           className="text-[10px] font-medium text-zinc-500 hover:text-black px-1.5 py-0.5 rounded-md hover:bg-zinc-100 transition-colors cursor-pointer"
                         >
                           Reset
@@ -1464,6 +1598,50 @@ export default function Home() {
                           <Icon name="photo_camera" size={15} />
                           <span>Save PNG</span>
                         </button>
+
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            disabled={recordingTurntable}
+                            onClick={async () => {
+                              setRecordingTurntable(true);
+                              setErrorMsg(null);
+                              try {
+                                await viewerRef.current?.recordTurntable(
+                                  activeModel?.name,
+                                  4000
+                                );
+                              } catch (e) {
+                                setErrorMsg(
+                                  e instanceof Error ? e.message : "Recording failed"
+                                );
+                              } finally {
+                                setRecordingTurntable(false);
+                              }
+                            }}
+                            className="h-7 rounded-lg bg-zinc-100 text-black text-[10px] font-medium flex items-center justify-center gap-1 hover:bg-zinc-200 disabled:opacity-50 transition-colors cursor-pointer"
+                          >
+                            <Icon
+                              name={recordingTurntable ? "progress_activity" : "videocam"}
+                              size={14}
+                              className={recordingTurntable ? "animate-spin" : ""}
+                            />
+                            <span>{recordingTurntable ? "Rec..." : "360° WebM"}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setShowCompare((v) => !v)}
+                            className={`h-7 rounded-lg text-[10px] font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                              showCompare
+                                ? "bg-black text-white"
+                                : "bg-zinc-100 text-black hover:bg-zinc-200"
+                            }`}
+                          >
+                            <Icon name="compare" size={14} />
+                            <span>Compare</span>
+                          </button>
+                        </div>
                       </div>
                     )}
                   </aside>
