@@ -622,7 +622,7 @@ export default function Home() {
 
         {/* GENERATE TAB */}
         {tab === "generate" && (
-          <div className="flex-1 grid grid-cols-1 lg:grid-cols-[330px_1fr] gap-4 p-4 min-h-0 overflow-y-auto lg:overflow-hidden">
+          <div className="flex-1 grid grid-cols-1 lg:grid-cols-[270px_1fr] gap-3 p-3 min-h-0 overflow-y-auto lg:overflow-hidden">
             {/* Controls Column */}
             <div className="flex flex-col gap-3.5 overflow-y-auto pr-1">
               {/* Active Draft Name */}
@@ -916,7 +916,7 @@ export default function Home() {
               {/* Floating Edit Sidebar inside left side of 3D preview */}
               {activeModel && !isGenerating && (
                 editPanelOpen ? (
-                  <aside className="absolute top-3 left-3 bottom-3 z-20 w-56 bg-white/90 backdrop-blur-md rounded-xl p-3 flex flex-col gap-3 overflow-y-auto shadow-[0_8px_28px_rgba(0,0,0,0.08)]">
+                  <aside className="absolute top-3 left-3 bottom-3 z-20 w-48 bg-white/90 backdrop-blur-md rounded-xl p-2.5 flex flex-col gap-2.5 overflow-y-auto shadow-[0_8px_28px_rgba(0,0,0,0.08)]">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                         Edit
