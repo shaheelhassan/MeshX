@@ -86,3 +86,12 @@ input[type="range"]::-moz-range-thumb {
 .slim-scroll::-webkit-scrollbar-button {
   display: none;
 }
+
+/* Completely hidden scrollbar */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

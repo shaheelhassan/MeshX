@@ -915,7 +915,7 @@ export default function Home() {
               {/* Floating Edit Sidebar inside left side of 3D preview */}
               {activeModel && !isGenerating && (
                 editPanelOpen ? (
-                  <aside className="slim-scroll absolute top-3 left-3 bottom-3 z-20 w-[212px] bg-white/92 backdrop-blur-md rounded-xl p-3 flex flex-col gap-2.5 overflow-y-auto shadow-[0_8px_28px_rgba(0,0,0,0.08)]">
+                  <aside className="no-scrollbar absolute top-3 left-3 bottom-3 z-20 w-[208px] bg-white/92 backdrop-blur-md rounded-xl p-2.5 flex flex-col justify-between gap-1.5 overflow-y-auto shadow-[0_8px_28px_rgba(0,0,0,0.08)]">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                         Edit
@@ -940,7 +940,7 @@ export default function Home() {
                     </div>
 
                     {/* Color & Material */}
-                    <div className="space-y-2.5">
+                    <div className="space-y-1.5">
                       <div className="flex items-center gap-1 bg-zinc-100 rounded-lg p-0.5">
                         <button
                           type="button"
@@ -1067,7 +1067,7 @@ export default function Home() {
                     <div className="h-px bg-zinc-200/70" />
 
                     {/* Transform */}
-                    <div className="space-y-2.5">
+                    <div className="space-y-1.5">
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                         Transform
                       </div>
@@ -1148,7 +1148,7 @@ export default function Home() {
                     <div className="h-px bg-zinc-200/70" />
 
                     {/* Shading & Background */}
-                    <div className="space-y-2.5">
+                    <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-medium text-zinc-700">Flat shading</span>
                         <button
@@ -1212,7 +1212,7 @@ export default function Home() {
                     <div className="h-px bg-zinc-200/70" />
 
                     {/* Camera Presets & FOV */}
-                    <div className="space-y-2.5">
+                    <div className="space-y-1.5">
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                         Camera
                       </div>
@@ -1261,7 +1261,7 @@ export default function Home() {
                     <div className="h-px bg-zinc-200/70" />
 
                     {/* Snapshot */}
-                    <div className="space-y-2">
+                    <div className="space-y-1.5">
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                         Snapshot
                       </div>
