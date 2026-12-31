@@ -1347,178 +1347,214 @@ export default function Home() {
           </div>
         )}
 
-        {/* SYSTEM TAB */}
+        {/* SETTINGS / SYSTEM TAB */}
         {tab === "system" && (
-          <div className="flex-1 p-5 overflow-y-auto space-y-5 max-w-4xl">
-            <section className="bg-[#fafafa] rounded-xl p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Icon name="deployed_code" size={18} />
-                  <h2 className="text-sm font-semibold">Model</h2>
+          <div className="flex-1 p-5 overflow-y-auto">
+            <div className="max-w-3xl mx-auto space-y-5">
+              {/* Status Hero Card */}
+              <section className="bg-black text-white rounded-2xl p-5 flex flex-col gap-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                      <Icon name="deployed_code" size={20} />
+                    </div>
+                    <div>
+                      <div className="text-sm font-semibold">image_to_3d.ckpt</div>
+                      <div className="flex items-center gap-2 text-[11px] text-zinc-400 mt-0.5">
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            modelStatus?.loaded ? "bg-white" : "bg-zinc-500"
+                          }`}
+                        />
+                        <span>
+                          {modelStatus?.loading
+                            ? "Loading model"
+                            : modelStatus?.loaded
+                            ? `Loaded on ${modelStatus.device}`
+                            : "Idle"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={refreshSystem}
+                    title="Refresh"
+                    className="w-9 h-9 rounded-lg bg-white/10 text-white flex items-center justify-center hover:bg-white/20 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Icon name="refresh" size={18} />
+                  </button>
                 </div>
-                <span className="text-xs font-medium px-2.5 py-1 rounded-md bg-white">
-                  {modelStatus?.loaded ? `Loaded · ${modelStatus.device}` : "Not loaded"}
-                </span>
-              </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div className="bg-white rounded-lg p-3">
-                  <div className="text-zinc-400">File</div>
-                  <div className="font-semibold mt-0.5 truncate">image_to_3d.ckpt</div>
-                </div>
-                <div className="bg-white rounded-lg p-3">
-                  <div className="text-zinc-400">Size</div>
-                  <div className="font-semibold mt-0.5">
-                    {modelStatus?.checkpoint_size_gb ?? "—"} GB
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                  <div className="bg-white/5 rounded-xl p-3">
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-400">Size</div>
+                    <div className="text-sm font-semibold mt-1">
+                      {modelStatus?.checkpoint_size_gb ?? "—"} GB
+                    </div>
+                  </div>
+                  <div className="bg-white/5 rounded-xl p-3">
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-400">Load time</div>
+                    <div className="text-sm font-semibold mt-1">
+                      {modelStatus?.load_time_s ? `${modelStatus.load_time_s}s` : "—"}
+                    </div>
+                  </div>
+                  <div className="bg-white/5 rounded-xl p-3">
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-400">CUDA</div>
+                    <div className="text-sm font-semibold mt-1">
+                      {system?.cuda_available ? system.cuda_version : "Off"}
+                    </div>
+                  </div>
+                  <div className="bg-white/5 rounded-xl p-3">
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-400">Target</div>
+                    <div className="text-sm font-semibold mt-1 uppercase">
+                      {system?.recommended.device ?? "—"}
+                    </div>
                   </div>
                 </div>
-                <div className="bg-white rounded-lg p-3">
-                  <div className="text-zinc-400">Load Time</div>
-                  <div className="font-semibold mt-0.5">
-                    {modelStatus?.load_time_s ? `${modelStatus.load_time_s}s` : "—"}
-                  </div>
-                </div>
-                <div className="bg-white rounded-lg p-3">
-                  <div className="text-zinc-400">Recommended</div>
-                  <div className="font-semibold mt-0.5 uppercase">
-                    {system?.recommended.device ?? "—"}
-                  </div>
-                </div>
-              </div>
+              </section>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {system?.cuda_available && (
+              {/* Model Actions Row */}
+              <section className="bg-[#fafafa] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs font-medium text-zinc-600">Runtime device</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {system?.cuda_available && (
+                    <button
+                      type="button"
+                      disabled={busyModelAction || !backendOnline}
+                      onClick={() => handleLoadModel("cuda:0")}
+                      className="h-9 px-4 rounded-lg bg-black text-white text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-800 disabled:bg-zinc-200 disabled:text-zinc-400 transition-colors cursor-pointer"
+                    >
+                      <Icon name="developer_board" size={16} />
+                      Load CUDA
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={busyModelAction || !backendOnline}
-                    onClick={() => handleLoadModel("cuda:0")}
-                    className="h-9 px-4 rounded-lg bg-black text-white text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-800 disabled:bg-zinc-200 disabled:text-zinc-400 cursor-pointer"
+                    onClick={() => handleLoadModel("cpu")}
+                    className="h-9 px-4 rounded-lg bg-white text-black text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-200/70 disabled:text-zinc-400 transition-colors cursor-pointer"
                   >
-                    <Icon name="developer_board" size={16} />
-                    Load on CUDA
+                    <Icon name="memory" size={16} />
+                    Load CPU
                   </button>
-                )}
-                <button
-                  type="button"
-                  disabled={busyModelAction || !backendOnline}
-                  onClick={() => handleLoadModel("cpu")}
-                  className="h-9 px-4 rounded-lg bg-white text-black text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-100 disabled:text-zinc-400 cursor-pointer"
-                >
-                  <Icon name="memory" size={16} />
-                  Load on CPU
-                </button>
-                {modelStatus?.loaded && (
-                  <button
-                    type="button"
-                    disabled={busyModelAction}
-                    onClick={handleUnloadModel}
-                    className="h-9 px-4 rounded-lg bg-white text-black text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-100 cursor-pointer"
-                  >
-                    <Icon name="eject" size={16} />
-                    Unload
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={refreshSystem}
-                  className="ml-auto h-9 px-3 rounded-lg bg-white text-zinc-700 text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-100 cursor-pointer"
-                >
-                  <Icon name="refresh" size={16} />
-                  Refresh
-                </button>
-              </div>
-            </section>
-
-            {system ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <section className="bg-[#fafafa] rounded-xl p-5 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Icon name="developer_board" size={18} />
-                    <h2 className="text-sm font-semibold">GPU / CUDA</h2>
-                  </div>
-                  {system.gpus.length > 0 ? (
-                    system.gpus.map((gpu) => (
-                      <div key={gpu.index} className="space-y-2 text-xs">
-                        <div className="flex justify-between">
-                          <span className="text-zinc-500">Device</span>
-                          <span className="font-semibold">{gpu.name}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-zinc-500">CUDA</span>
-                          <span className="font-medium">{system.cuda_version}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-zinc-500">Compute</span>
-                          <span className="font-medium">{gpu.compute_capability}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-zinc-500">VRAM</span>
-                          <span className="font-medium">
-                            {gpu.vram_used_gb} / {gpu.vram_total_gb} GB
-                          </span>
-                        </div>
-                        <div className="w-full h-1.5 bg-zinc-200 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-black"
-                            style={{
-                              width: `${Math.min(
-                                100,
-                                (gpu.vram_used_gb / Math.max(gpu.vram_total_gb, 0.1)) * 100
-                              )}%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="text-xs text-zinc-500">No CUDA GPU detected</div>
+                  {modelStatus?.loaded && (
+                    <button
+                      type="button"
+                      disabled={busyModelAction}
+                      onClick={handleUnloadModel}
+                      className="h-9 px-4 rounded-lg bg-white text-black text-xs font-medium flex items-center gap-1.5 hover:bg-zinc-200/70 transition-colors cursor-pointer"
+                    >
+                      <Icon name="eject" size={16} />
+                      Unload
+                    </button>
                   )}
-                </section>
+                </div>
+              </section>
 
-                <section className="bg-[#fafafa] rounded-xl p-5 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Icon name="memory" size={18} />
-                    <h2 className="text-sm font-semibold">CPU & RAM</h2>
-                  </div>
-                  <div className="space-y-2 text-xs">
-                    <div className="flex justify-between gap-4">
-                      <span className="text-zinc-500">Cores</span>
-                      <span className="font-medium">
+              {/* Hardware Cards */}
+              {system ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* GPU Card */}
+                  <section className="bg-[#fafafa] rounded-2xl p-5 flex flex-col gap-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Icon name="developer_board" size={18} className="text-black" />
+                        <h2 className="text-sm font-semibold">GPU</h2>
+                      </div>
+                      {system.gpus[0] && (
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white text-zinc-600">
+                          SM {system.gpus[0].compute_capability}
+                        </span>
+                      )}
+                    </div>
+
+                    {system.gpus.length > 0 ? (
+                      system.gpus.map((gpu) => {
+                        const pct = Math.min(
+                          100,
+                          Math.round((gpu.vram_used_gb / Math.max(gpu.vram_total_gb, 0.1)) * 100)
+                        );
+                        return (
+                          <div key={gpu.index} className="space-y-3">
+                            <div className="text-xs font-medium text-zinc-700 truncate">
+                              {gpu.name}
+                            </div>
+                            <div className="space-y-1.5">
+                              <div className="flex items-baseline justify-between">
+                                <span className="text-xl font-semibold tracking-tight">
+                                  {gpu.vram_used_gb}
+                                  <span className="text-xs font-medium text-zinc-400 ml-1">
+                                    / {gpu.vram_total_gb} GB
+                                  </span>
+                                </span>
+                                <span className="text-xs font-medium text-zinc-500">{pct}%</span>
+                              </div>
+                              <div className="w-full h-2 bg-zinc-200 rounded-full overflow-hidden">
+                                <div
+                                  className="h-full bg-black rounded-full transition-all duration-300"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                            <div className="text-[11px] text-zinc-400 pt-1">
+                              VRAM free: {gpu.vram_free_gb} GB
+                            </div>
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <div className="text-xs text-zinc-500">No CUDA GPU detected</div>
+                    )}
+                  </section>
+
+                  {/* CPU & RAM Card */}
+                  <section className="bg-[#fafafa] rounded-2xl p-5 flex flex-col gap-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Icon name="memory" size={18} className="text-black" />
+                        <h2 className="text-sm font-semibold">CPU & RAM</h2>
+                      </div>
+                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white text-zinc-600">
                         {system.cpu.cores_physical}P / {system.cpu.cores_logical}T
                       </span>
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-zinc-500">CPU Load</span>
-                      <span className="font-medium">{system.cpu.usage_percent}%</span>
+
+                    <div className="space-y-3">
+                      <div className="space-y-1.5">
+                        <div className="flex items-baseline justify-between">
+                          <span className="text-xl font-semibold tracking-tight">
+                            {system.ram.used_gb}
+                            <span className="text-xs font-medium text-zinc-400 ml-1">
+                              / {system.ram.total_gb} GB
+                            </span>
+                          </span>
+                          <span className="text-xs font-medium text-zinc-500">
+                            {system.ram.usage_percent}%
+                          </span>
+                        </div>
+                        <div className="w-full h-2 bg-zinc-200 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-black rounded-full transition-all duration-300"
+                            style={{ width: `${system.ram.usage_percent}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between text-[11px] text-zinc-500 pt-1">
+                        <span>CPU load: {system.cpu.usage_percent}%</span>
+                        <span>PyTorch {system.torch.split("+")[0]}</span>
+                      </div>
+                      <div className="text-[11px] text-zinc-400">{system.os}</div>
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-zinc-500">RAM</span>
-                      <span className="font-medium">
-                        {system.ram.used_gb} / {system.ram.total_gb} GB
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 bg-zinc-200 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-black"
-                        style={{ width: `${system.ram.usage_percent}%` }}
-                      />
-                    </div>
-                    <div className="flex justify-between pt-1">
-                      <span className="text-zinc-500">PyTorch</span>
-                      <span className="font-medium">{system.torch}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-zinc-500">OS</span>
-                      <span className="font-medium">{system.os}</span>
-                    </div>
-                  </div>
-                </section>
-              </div>
-            ) : (
-              <div className="bg-[#fafafa] rounded-xl p-6 text-xs text-zinc-500">
-                Backend offline. Start server on port 8000.
-              </div>
-            )}
+                  </section>
+                </div>
+              ) : (
+                <div className="bg-[#fafafa] rounded-2xl p-6 text-xs text-zinc-500 text-center">
+                  Backend offline
+                </div>
+              )}
+            </div>
           </div>
         )}
       </main>
