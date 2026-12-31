@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
-import { ModelViewer } from "@/components/ModelViewer";
+import {
+  DEFAULT_MESH_EDITS,
+  MeshEditState,
+  ModelViewer,
+} from "@/components/ModelViewer";
 import { Select } from "@/components/Select";
 import {
   assetUrl,
@@ -84,6 +88,7 @@ export default function Home() {
   const [job, setJob] = useState<JobStatus | null>(null);
   const [busyModelAction, setBusyModelAction] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [meshEdits, setMeshEdits] = useState<MeshEditState>(DEFAULT_MESH_EDITS);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -610,7 +615,13 @@ export default function Home() {
 
         {/* GENERATE TAB */}
         {tab === "generate" && (
-          <div className="flex-1 grid grid-cols-1 lg:grid-cols-[330px_1fr] gap-4 p-4 min-h-0 overflow-y-auto lg:overflow-hidden">
+          <div
+            className={`flex-1 grid grid-cols-1 gap-4 p-4 min-h-0 overflow-y-auto lg:overflow-hidden ${
+              activeModel
+                ? "lg:grid-cols-[310px_1fr_256px]"
+                : "lg:grid-cols-[330px_1fr]"
+            }`}
+          >
             {/* Controls Column */}
             <div className="flex flex-col gap-3.5 overflow-y-auto pr-1">
               {/* Active Draft Name */}
@@ -897,8 +908,291 @@ export default function Home() {
                 glbUrl={activeModel ? assetUrl(activeModel.glb_url) : null}
                 objUrl={activeModel ? assetUrl(activeModel.obj_url) : null}
                 modelName={activeModel?.name ?? null}
+                edits={meshEdits}
               />
             </div>
+
+            {/* Right Edit Inspector Sidebar (appears after 3D model is generated/loaded) */}
+            {activeModel && (
+              <aside className="flex flex-col gap-3.5 overflow-y-auto pl-0.5">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                    Edit
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMeshEdits(DEFAULT_MESH_EDITS)}
+                    className="text-[11px] font-medium text-zinc-500 hover:text-black transition-colors cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                </div>
+
+                {/* Color & Material */}
+                <div className="bg-[#fafafa] rounded-xl p-4 space-y-3.5">
+                  <div className="flex items-center gap-1 bg-white rounded-lg p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setMeshEdits((s) => ({ ...s, useSolidColor: false }))}
+                      className={`flex-1 h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                        !meshEdits.useSolidColor
+                          ? "bg-black text-white"
+                          : "text-zinc-600 hover:text-black"
+                      }`}
+                    >
+                      Original
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMeshEdits((s) => ({ ...s, useSolidColor: true }))}
+                      className={`flex-1 h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                        meshEdits.useSolidColor
+                          ? "bg-black text-white"
+                          : "text-zinc-600 hover:text-black"
+                      }`}
+                    >
+                      Color
+                    </button>
+                  </div>
+
+                  {meshEdits.useSolidColor && (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={meshEdits.color}
+                          onChange={(e) =>
+                            setMeshEdits((s) => ({ ...s, color: e.target.value }))
+                          }
+                          className="w-8 h-8 rounded-lg cursor-pointer bg-transparent border-0 p-0"
+                        />
+                        <span className="text-xs font-medium uppercase text-zinc-700">
+                          {meshEdits.color}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {[
+                          "#ffffff",
+                          "#d4d4d8",
+                          "#71717a",
+                          "#18181b",
+                          "#ef4444",
+                          "#f97316",
+                          "#eab308",
+                          "#22c55e",
+                          "#3b82f6",
+                        ].map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() => setMeshEdits((s) => ({ ...s, color: hex }))}
+                            style={{ backgroundColor: hex }}
+                            className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
+                              meshEdits.color.toLowerCase() === hex
+                                ? "scale-110 ring-2 ring-black ring-offset-1"
+                                : "ring-1 ring-black/10"
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-zinc-700">Roughness</span>
+                      <span className="font-medium">{meshEdits.roughness.toFixed(2)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.02}
+                      value={meshEdits.roughness}
+                      onChange={(e) =>
+                        setMeshEdits((s) => ({ ...s, roughness: Number(e.target.value) }))
+                      }
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-zinc-700">Metalness</span>
+                      <span className="font-medium">{meshEdits.metalness.toFixed(2)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.02}
+                      value={meshEdits.metalness}
+                      onChange={(e) =>
+                        setMeshEdits((s) => ({ ...s, metalness: Number(e.target.value) }))
+                      }
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-zinc-700">Opacity</span>
+                      <span className="font-medium">{meshEdits.opacity.toFixed(2)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={1}
+                      step={0.02}
+                      value={meshEdits.opacity}
+                      onChange={(e) =>
+                        setMeshEdits((s) => ({ ...s, opacity: Number(e.target.value) }))
+                      }
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+
+                {/* Transform */}
+                <div className="bg-[#fafafa] rounded-xl p-4 space-y-3.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                    Transform
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-zinc-700">Scale</span>
+                      <span className="font-medium">{meshEdits.scale.toFixed(2)}x</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.4}
+                      max={2}
+                      step={0.05}
+                      value={meshEdits.scale}
+                      onChange={(e) =>
+                        setMeshEdits((s) => ({ ...s, scale: Number(e.target.value) }))
+                      }
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-zinc-700">Rotate X</span>
+                      <span className="font-medium">{meshEdits.rotX}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-180}
+                      max={180}
+                      step={5}
+                      value={meshEdits.rotX}
+                      onChange={(e) =>
+                        setMeshEdits((s) => ({ ...s, rotX: Number(e.target.value) }))
+                      }
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-zinc-700">Rotate Y</span>
+                      <span className="font-medium">{meshEdits.rotY}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-180}
+                      max={180}
+                      step={5}
+                      value={meshEdits.rotY}
+                      onChange={(e) =>
+                        setMeshEdits((s) => ({ ...s, rotY: Number(e.target.value) }))
+                      }
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-zinc-700">Rotate Z</span>
+                      <span className="font-medium">{meshEdits.rotZ}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-180}
+                      max={180}
+                      step={5}
+                      value={meshEdits.rotZ}
+                      onChange={(e) =>
+                        setMeshEdits((s) => ({ ...s, rotZ: Number(e.target.value) }))
+                      }
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+
+                {/* Shading & Background */}
+                <div className="bg-[#fafafa] rounded-xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-zinc-700">Flat shading</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMeshEdits((s) => ({ ...s, flatShading: !s.flatShading }))
+                      }
+                      className={`w-10 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
+                        meshEdits.flatShading ? "bg-black" : "bg-zinc-200"
+                      }`}
+                    >
+                      <span
+                        className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                          meshEdits.flatShading ? "translate-x-5" : "translate-x-0"
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-zinc-700">Double sided</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMeshEdits((s) => ({ ...s, doubleSided: !s.doubleSided }))
+                      }
+                      className={`w-10 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
+                        meshEdits.doubleSided ? "bg-black" : "bg-zinc-200"
+                      }`}
+                    >
+                      <span
+                        className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                          meshEdits.doubleSided ? "translate-x-5" : "translate-x-0"
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-0.5">
+                    <span className="text-xs font-medium text-zinc-700">Backdrop</span>
+                    <div className="flex items-center gap-1.5">
+                      {["#fafafa", "#ffffff", "#e4e4e7", "#18181b", "#000000"].map((bg) => (
+                        <button
+                          key={bg}
+                          type="button"
+                          onClick={() => setMeshEdits((s) => ({ ...s, bgColor: bg }))}
+                          style={{ backgroundColor: bg }}
+                          className={`w-5 h-5 rounded-full cursor-pointer ${
+                            meshEdits.bgColor === bg
+                              ? "ring-2 ring-black ring-offset-1"
+                              : "ring-1 ring-black/15"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </aside>
+            )}
           </div>
         )}
 

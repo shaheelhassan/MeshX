@@ -7,20 +7,62 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { Icon } from "./Icon";
 
+export interface MeshEditState {
+  useSolidColor: boolean;
+  color: string;
+  roughness: number;
+  metalness: number;
+  opacity: number;
+  scale: number;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  flatShading: boolean;
+  doubleSided: boolean;
+  bgColor: string;
+}
+
+export const DEFAULT_MESH_EDITS: MeshEditState = {
+  useSolidColor: false,
+  color: "#d4d4d8",
+  roughness: 0.72,
+  metalness: 0.02,
+  opacity: 1,
+  scale: 1,
+  rotX: 0,
+  rotY: 0,
+  rotZ: 0,
+  flatShading: false,
+  doubleSided: true,
+  bgColor: "#fafafa",
+};
+
 interface ModelViewerProps {
   url: string | null;
   glbUrl?: string | null;
   objUrl?: string | null;
   modelName?: string | null;
+  edits?: MeshEditState;
 }
 
-export function ModelViewer({ url, glbUrl, objUrl, modelName }: ModelViewerProps) {
+export function ModelViewer({
+  url,
+  glbUrl,
+  objUrl,
+  modelName,
+  edits = DEFAULT_MESH_EDITS,
+}: ModelViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
   const gizmoCanvasRef = useRef<HTMLCanvasElement>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const modelRef = useRef<THREE.Group | null>(null);
   const gridRef = useRef<THREE.GridHelper | null>(null);
+  const baseScaleRef = useRef<number>(1);
+  const baseCenterRef = useRef<THREE.Vector3>(new THREE.Vector3());
+  const editsRef = useRef<MeshEditState>(edits);
+  editsRef.current = edits;
   const gizmoDragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
     active: false,
     lastX: 0,
@@ -38,7 +80,8 @@ export function ModelViewer({ url, glbUrl, objUrl, modelName }: ModelViewerProps
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xfafafa);
+    scene.background = new THREE.Color(editsRef.current.bgColor || "#fafafa");
+    sceneRef.current = scene;
 
     const width = container.clientWidth || 600;
     const height = container.clientHeight || 500;
@@ -235,9 +278,18 @@ export function ModelViewer({ url, glbUrl, objUrl, modelName }: ModelViewerProps
         const size = box.getSize(new THREE.Vector3());
         const maxDim = Math.max(size.x, size.y, size.z) || 1;
         const scale = 2.0 / maxDim;
+        baseScaleRef.current = scale;
+        baseCenterRef.current.copy(center);
 
-        root.scale.setScalar(scale);
-        root.position.sub(center.multiplyScalar(scale));
+        const curEdits = editsRef.current;
+        const finalScale = scale * curEdits.scale;
+        root.scale.setScalar(finalScale);
+        root.position.copy(center).multiplyScalar(-finalScale);
+        root.rotation.set(
+          THREE.MathUtils.degToRad(curEdits.rotX),
+          THREE.MathUtils.degToRad(curEdits.rotY),
+          THREE.MathUtils.degToRad(curEdits.rotZ)
+        );
 
         root.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
@@ -257,30 +309,32 @@ export function ModelViewer({ url, glbUrl, objUrl, modelName }: ModelViewerProps
               : mesh.material;
             const stdExisting = existingMat as THREE.MeshStandardMaterial | undefined;
             const bakedMap = stdExisting?.map ?? null;
+            const hasVertexColors = !!mesh.geometry.attributes.color;
 
             if (bakedMap) {
               bakedMap.colorSpace = THREE.SRGBColorSpace;
               bakedMap.needsUpdate = true;
-              mesh.material = new THREE.MeshStandardMaterial({
-                map: bakedMap,
-                roughness: 0.72,
-                metalness: 0.02,
-                flatShading: false,
-                wireframe,
-                side: THREE.DoubleSide,
-              });
-            } else {
-              const hasVertexColors = !!mesh.geometry.attributes.color;
-              mesh.material = new THREE.MeshStandardMaterial({
-                color: hasVertexColors ? 0xffffff : 0x27272a,
-                vertexColors: hasVertexColors,
-                roughness: 0.72,
-                metalness: 0.02,
-                flatShading: false,
-                wireframe,
-                side: THREE.DoubleSide,
-              });
             }
+
+            mesh.userData.__origMap = bakedMap;
+            mesh.userData.__hasVertexColors = hasVertexColors;
+
+            mesh.material = new THREE.MeshStandardMaterial({
+              map: curEdits.useSolidColor ? null : bakedMap,
+              color: curEdits.useSolidColor
+                ? new THREE.Color(curEdits.color)
+                : bakedMap || hasVertexColors
+                ? 0xffffff
+                : 0x27272a,
+              vertexColors: !curEdits.useSolidColor && !bakedMap && hasVertexColors,
+              roughness: curEdits.roughness,
+              metalness: curEdits.metalness,
+              transparent: curEdits.opacity < 0.999,
+              opacity: curEdits.opacity,
+              flatShading: curEdits.flatShading,
+              wireframe,
+              side: curEdits.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+            });
           }
         });
 
@@ -301,6 +355,51 @@ export function ModelViewer({ url, glbUrl, objUrl, modelName }: ModelViewerProps
       }
     );
   }, [url]);
+
+  // Sync live mesh edits (material, color, transform, background)
+  useEffect(() => {
+    if (sceneRef.current) {
+      sceneRef.current.background = new THREE.Color(edits.bgColor || "#fafafa");
+    }
+    const root = modelRef.current;
+    if (!root) return;
+
+    const finalScale = baseScaleRef.current * edits.scale;
+    root.scale.setScalar(finalScale);
+    root.position.copy(baseCenterRef.current).multiplyScalar(-finalScale);
+    root.rotation.set(
+      THREE.MathUtils.degToRad(edits.rotX),
+      THREE.MathUtils.degToRad(edits.rotY),
+      THREE.MathUtils.degToRad(edits.rotZ)
+    );
+
+    root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        if (!mat) return;
+        const origMap = (mesh.userData.__origMap as THREE.Texture | null) ?? null;
+        const hasVC = Boolean(mesh.userData.__hasVertexColors);
+
+        mat.map = edits.useSolidColor ? null : origMap;
+        mat.vertexColors = !edits.useSolidColor && !origMap && hasVC;
+        mat.color.set(
+          edits.useSolidColor
+            ? edits.color
+            : origMap || hasVC
+            ? "#ffffff"
+            : "#27272a"
+        );
+        mat.roughness = edits.roughness;
+        mat.metalness = edits.metalness;
+        mat.transparent = edits.opacity < 0.999;
+        mat.opacity = edits.opacity;
+        mat.flatShading = edits.flatShading;
+        mat.side = edits.doubleSided ? THREE.DoubleSide : THREE.FrontSide;
+        mat.needsUpdate = true;
+      }
+    });
+  }, [edits]);
 
   // Sync wireframe
   useEffect(() => {
