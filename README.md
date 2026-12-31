@@ -4,7 +4,7 @@ Local Image-to-3D web studio built with **Python (FastAPI + PyTorch)** and **Nex
 
 Developed by **Shaheel Hassan** — [github.com/shaheelhassan](https://github.com/shaheelhassan)
 
-![MeshX Workspace](docs/01-workspace-original.jpg)
+![MeshX Workspace](docs/01-editor-material.jpg)
 
 [Project Overview](docs/OVERVIEW.md) · [Screenshots](#screenshots) · [MIT License](LICENSE)
 
@@ -101,10 +101,10 @@ npm run dev
 
 ## Screenshots
 
-### Workspace & Live Edit Inspector
-| Original Material | Solid Color & Material |
-| --- | --- |
-| ![Workspace Original](docs/01-workspace-original.jpg) | ![Workspace Color Material](docs/02-workspace-color-material.jpg) |
+### 3D Editor (Material, Scene & View)
+| Material & Shading | Scene & Lighting | View, Camera & Export |
+| --- | --- | --- |
+| ![Editor Material](docs/01-editor-material.jpg) | ![Editor Scene](docs/02-editor-scene.jpg) | ![Editor View](docs/02b-editor-view.jpg) |
 
 ### Archives & Settings
 | Archives | Settings |

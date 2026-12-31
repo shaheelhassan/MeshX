@@ -2,7 +2,7 @@
 
 MeshX is a local-first **Image-to-3D** web application powered by **TripoSR**, **FastAPI**, and **Next.js**.
 
-![MeshX Workspace](01-workspace-original.jpg)
+![MeshX Workspace](01-editor-material.jpg)
 
 ## Architecture
 
@@ -28,8 +28,9 @@ MeshX/
 │   └── lib/api.ts        # Typed API client
 ├── docs/
 │   ├── OVERVIEW.md
-│   ├── 01-workspace-original.jpg
-│   ├── 02-workspace-color-material.jpg
+│   ├── 01-editor-material.jpg
+│   ├── 02-editor-scene.jpg
+│   ├── 02b-editor-view.jpg
 │   ├── 03-archives.png
 │   ├── 04-settings.png
 │   ├── 05-privacy-policy.png
