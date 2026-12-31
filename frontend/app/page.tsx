@@ -907,9 +907,9 @@ export default function Home() {
               />
 
               {/* Floating Edit Sidebar inside left side of 3D preview */}
-              {activeModel && (
+              {activeModel && !isGenerating && (
                 editPanelOpen ? (
-                  <aside className="absolute top-3 left-3 bottom-16 z-20 w-56 bg-white/90 backdrop-blur-md rounded-xl p-3 flex flex-col gap-3 overflow-y-auto shadow-[0_8px_28px_rgba(0,0,0,0.08)]">
+                  <aside className="absolute top-3 left-3 bottom-3 z-20 w-56 bg-white/90 backdrop-blur-md rounded-xl p-3 flex flex-col gap-3 overflow-y-auto shadow-[0_8px_28px_rgba(0,0,0,0.08)]">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                         Edit
